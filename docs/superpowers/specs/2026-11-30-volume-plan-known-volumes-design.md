@@ -72,3 +72,31 @@ groups 中 type=volume、卷名为空、起点是章节行，且：该章的 `ch
 ## 5. 留给实现的
 - `structure.ts` 对 plan 的应用（`applyPlan` 一带）是否需要改动以接受非提纲行起点：实现时确认（knownVolumes 起点可能是被折叠的章）。
 - 发版、学习版合并、提示词管理分支（`feat/prompt-manager`，在单位）同步本提示词：之后另行处理。
+
+---
+
+## 6. 追加（2026-11-30 晚）：联网查分卷开关
+
+### 6.1 为什么
+真书验证：MiniMax 凭记忆对《剑来》返回空表（low / high 推理强度都一样），只能定出原文附言证明的 5 卷。用户在 MiniMax 官网、百度对话里能查到分卷，是因为它们联网。试验（`api.minimax.cn/anthropic/v1/messages` + `web_search_20250305` 服务端工具）：
+- 要求卷名 + 起始章号 + 起始章名：4 轮 41 次搜索、10 分钟仍未作答，输入约 121 万 + 缓存读 823 万 token —— 不可用。
+- 精简版（只要卷名 + 起始章号，「一两次搜到完整目录就作答」，2 轮后追加「不要再搜索，直接返回 JSON」）：约 4〜5 分钟，输入约 108 万 + 缓存读 134 万 token，返回 16 卷起点与纵横官方目录完全一致。`tool_choice: none` 会被拒（400）。
+- 对照：百度对话第一次给的表从第三卷起整体错位（第六卷 361、第十五卷 1292），必须靠原文核对拦下。
+
+### 6.2 决定
+- 不是 MCP：联网由 MiniMax 服务端完成，只是换接口并声明 `web_search` 工具，不加依赖、不加 key。
+- **开关**：发起整理时可勾选「允许联网查询分卷（会多消耗 AI 额度）」，默认关；**只有管理员能勾**（读者也能发起整理，联网费用高）；当前 AI 插件不支持联网时不显示。
+- 开关打开时：groups 校验通过、且凭记忆的 knownVolumes 未被采用 → 联网查一次（精简版提示词，最多 2 轮搜索 + 1 轮作答）。〔我的决定：开关即按书决定，不再另设「依据不足」门槛——《剑来》原文有 5 个卷界依据，按门槛反而不会查〕
+- **核对（按章号，不要章名）**：每卷从上一卷起点之后找第一个该章号的章节行；章号须存在、递增；原文的每个卷界（groups 中所有卷：卷标题行、卷末标记 / 附言确定的、章名前缀变化的）都必须有一卷从同一章开始，有卷名的还要卷名一致；至少 2 卷。一条不过整套作废。
+- 凭记忆 knownVolumes 的锚点同样扩为 groups 中所有卷（更严）。
+- 备注：采用「全书定卷：联网查到本书分卷 N 卷，起始章号与原文核对一致（来源：…）」；未采用「联网查到的分卷未采用：<原因>」；失败「联网查询分卷失败：<原因>」。失败不影响整理，退回原文结果。
+
+### 6.3 改动面
+- `types/index.ts`：`AiPlugin.searchChat?(prompt, config): Promise<string>`（可选）。
+- `ai/minmax.ts`：实现 searchChat（Anthropic 兼容接口、pause_turn 续问、轮次上限、单次请求 5 分钟超时）。
+- `ai/ai-manager.ts`：`supportsWebSearch(db)`、`searchChat(prompt, db)`。
+- `db.ts`：`txt_organize_jobs.web_search INTEGER DEFAULT 0`。
+- `services/txt-organize/job.ts`：`requestOrganize(..., opts?: { webSearch?: boolean })` 存入；runJob 传给 planVolumes。
+- `services/txt-organize/volume-plan.ts`：`validateKnownVolumes` 加 `{ requireTitle }`；planVolumes 加 `{ webSearch }`。
+- `routes/reader.ts`：GET 返回 `webSearchAvailable`（管理员且插件支持）；POST 接收 `{ webSearch?: boolean }`，非管理员 / 不支持时忽略。
+- 前端 `api/reader.ts`、`types`、`views/Reader.vue`：确认框里给管理员加勾选框。

@@ -99,3 +99,31 @@
 - [ ] 本地用当前分支重建容器 novel-reader（先看 `docker-compose*.yml` / 现有启动方式，数据卷不动；改前备份 `data/novel-reader.db`）。
 - [ ] 管理员对《剑来》做完全 AI 整理，记录任务备注与目录（卷名 / 起点）。对照用户表：第三卷 金错刀 起于第 179 章 … 番外起于「第1章 少年游」。
 - [ ] 记录结果写入 spec 末尾「验收记录」，commit `docs: 剑来定卷验收记录`。
+
+---
+
+## 追加：联网查分卷（spec 第 6 节）
+
+### Task 5: 核对规则扩展（锚点含全部原文卷界 + 可不要章名）
+**Files:** `backend/src/services/txt-organize/volume-plan.ts`；测试同文件
+**Interfaces:** `validateKnownVolumes(raw, groups, candidates, labels, opts?: { requireTitle?: boolean })`，默认 `requireTitle: true`；requireTitle=false 时条目可无 startChapterTitle，定位取上一卷之后第一个同章号章节行。
+- [ ] 测试 `anchors include unnamed evidence volumes`：groups 含无名卷（起点 #6）时，表里没有从 #6 开始的卷 → error。
+- [ ] 测试 `number-only mode accepts without titles` / `number-only mode rejects off-by-one`（模拟百度表第六卷 361 对 360 锚点）/ `number-only mode rejects missing number`。
+- [ ] 实现；跑 volume-plan 测试；commit `feat(organize): 分卷表核对锚点含全部原文卷界，支持只按章号核对`
+
+### Task 6: AI 插件联网问答
+**Files:** `backend/src/types/index.ts`、`backend/src/ai/minmax.ts`、`backend/src/ai/ai-manager.ts`；测试 `backend/tests/ai/minmax-search.test.ts`（mock fetch）
+**Interfaces:** `aiManager.supportsWebSearch(db): boolean`、`aiManager.searchChat(prompt, db): Promise<string>`；`minmaxPlugin.searchChat(prompt, config)`。
+- [ ] 测试：请求 URL `https://api.minimax.cn/anthropic/v1/messages`、头 `x-api-key`/`anthropic-version: 2023-06-01`、tools 含 `web_search_20250305`；`pause_turn` 续问时把助手内容合并为一条 assistant 消息；第 2 次 pause_turn 后追加 user「不要再搜索了，直接根据已经查到的结果只返回 JSON。」再请求一次；仍 pause_turn → 抛错；返回 text 块拼接；HTTP 错误抛错。
+- [ ] 实现；commit `feat(ai): MiniMax 联网问答（服务端 web_search）`
+
+### Task 7: 定卷接入联网 + 任务开关 + 接口
+**Files:** `volume-plan.ts`、`job.ts`、`db.ts`、`routes/reader.ts`；测试 volume-plan / job / routes/organize
+- [ ] planVolumes 第 5 参 `opts?: { webSearch?: boolean }`；测试：webSearch 时 searchChat 返回合格表 → 采用 + 备注含「联网查到」；不合格 → groups + 备注「联网查到的分卷未采用」；searchChat 抛错 → 备注「联网查询分卷失败」；webSearch=false 不调用；凭记忆表已采用时不联网。
+- [ ] 迁移 `web_search` 列；requestOrganize opts 落库；runJob 传参。
+- [ ] 路由：GET 带 `webSearchAvailable`；POST `{ webSearch: true }` 管理员落库 1、普通用户落 0。
+- [ ] 全量测试 + tsc；commit `feat(organize): 发起整理可选联网查询分卷`
+
+### Task 8: 前端勾选框 + 真书验证
+- [ ] `Reader.vue` 确认框：`organize.webSearchAvailable` 时加勾选框（ElMessageBox + h(ElCheckbox)），提交 `requestOrganize(bookId, { webSearch })`；类型与 api 更新；vue-tsc + 前端测试。
+- [ ] 本地容器重建，管理员勾选联网整理《剑来》，记录备注与卷结构写入 spec「验收记录」。
