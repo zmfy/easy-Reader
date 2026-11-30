@@ -247,6 +247,10 @@ export function validateKnownVolumes(
 
   // 对照原文的卷界
   const volumes: PlanGroup[] = known.map((v, k) => ({ type: 'volume', startId: located[k], name: v.name }));
+  // 只按章号核对（联网表）时，原文必须至少有一个卷界可以对照，否则等于没核对
+  if (!requireTitle && !groups.some(g => g.type === 'volume')) {
+    return { error: '原文没有可核对的卷界，只按章号无法确认这张表' };
+  }
   // 有卷名的原文卷界必须全部对上；无名的推断卷界（附言、卷末标记推断，AI 可能看错）对上超过半数即可
   let unnamedTotal = 0;
   const unnamedMissed: string[] = [];

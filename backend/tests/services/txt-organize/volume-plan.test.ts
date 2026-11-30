@@ -476,3 +476,11 @@ describe('validateKnownVolumes unnamed anchors majority', () => {
     expect(run([2, 3, 5, 7])).toHaveProperty('error');
   });
 });
+
+describe('number-only mode needs an anchor', () => {
+  it('rejects searched table when the text has no volume boundary to check against', () => {
+    const { candidates, labels } = build([['第1章 a', 'chapter'], ['第2章 b', 'chapter'], ['第3章 c', 'chapter']]);
+    const r = validateKnownVolumes([{ name: '甲', startChapterNo: 1 }, { name: '乙', startChapterNo: 3 }], [], candidates, labels, { requireTitle: false });
+    expect((r as { error: string }).error).toContain('没有可核对的卷界');
+  });
+});

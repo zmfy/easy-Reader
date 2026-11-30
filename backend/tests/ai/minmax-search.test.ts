@@ -73,6 +73,18 @@ describe('minmax searchChat', () => {
     await expect(minmaxPlugin.searchChat!('p', { apiKey: 'k' })).rejects.toThrow('联网查询未在限定轮次内完成');
   });
 
+  it('throws on 200 responses that carry an error', async () => {
+    mockSequence([{ stop_reason: undefined, type: 'error', error: { message: '用量上限' }, content: [] } as never]);
+    await expect(minmaxPlugin.searchChat!('p', { apiKey: 'k' })).rejects.toThrow('用量上限');
+    mockSequence([{ stop_reason: 'end_turn', base_resp: { status_code: 2056, status_msg: '超限' }, content: [] } as never]);
+    await expect(minmaxPlugin.searchChat!('p', { apiKey: 'k' })).rejects.toThrow('2056');
+  });
+
+  it('throws when the answer did not end normally', async () => {
+    mockSequence([{ stop_reason: 'max_tokens', content: [text('{"know')] }]);
+    await expect(minmaxPlugin.searchChat!('p', { apiKey: 'k' })).rejects.toThrow('max_tokens');
+  });
+
   it('throws on HTTP error', async () => {
     mockSequence([{ status: 400, text: 'bad' }]);
     await expect(minmaxPlugin.searchChat!('p', { apiKey: 'k' })).rejects.toThrow('400');

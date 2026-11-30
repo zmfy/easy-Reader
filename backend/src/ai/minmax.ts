@@ -190,11 +190,17 @@ const minmaxPlugin: AiPlugin = {
         signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
       });
       if (!resp.ok) throw await apiError(resp, config);
-      const data = await resp.json() as { stop_reason?: string; content?: Array<{ type: string; text?: string }> };
+      const data = await resp.json() as {
+        type?: string; error?: { message?: string }; stop_reason?: string; content?: Array<{ type: string; text?: string }>;
+      };
+      // HTTP 200 也可能是错误（如用量超限）：按出错处理，否则会被当成「联网没查到」
+      if (data.type === 'error') throw new Error(`MiniMax API error: ${data.error?.message ?? JSON.stringify(data.error)}`);
+      throwOnBaseRespError(data as Record<string, unknown>);
       const content = data.content ?? [];
-      if (data.stop_reason !== 'pause_turn') {
+      if (data.stop_reason === 'end_turn') {
         return content.filter(b => b.type === 'text').map(b => b.text ?? '').join('');
       }
+      if (data.stop_reason !== 'pause_turn') throw new Error(`联网查询未正常结束（stop_reason=${data.stop_reason}）`);
       assistant.push(...content);
     }
     throw new Error('联网查询未在限定轮次内完成');
