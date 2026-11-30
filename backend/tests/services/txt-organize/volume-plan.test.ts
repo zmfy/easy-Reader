@@ -284,3 +284,56 @@ describe('validateKnownVolumes', () => {
     expect(check([kv('笼中雀', 1, '惊蛰')])).toHaveProperty('error');
   });
 });
+
+describe('planVolumes knownVolumes', () => {
+  const realDelays = judgeRetry.delaysMs;
+  beforeEach(() => { judgeRetry.delaysMs = []; jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { judgeRetry.delaysMs = realDelays; jest.restoreAllMocks(); });
+
+  const groups = [{ type: 'volume', startId: 0, name: '精绝古城' }, { type: 'volume', startId: 3, name: '云南虫谷' }];
+  const withKnown = (knownVolumes: unknown) => JSON.stringify({ groups, knownVolumes, notes: [] });
+  const kv = (name: string, startChapterNo: number, startChapterTitle: string) => ({ name, startChapterNo, startChapterTitle });
+
+  it('prompt mentions knownVolumes', () => {
+    expect(VOLUME_PLAN_INSTRUCTIONS).toContain('knownVolumes');
+    expect(VOLUME_PLAN_INSTRUCTIONS).toContain('startChapterTitle');
+    expect(VOLUME_PLAN_INSTRUCTIONS).toContain('作废');
+  });
+
+  it('adopts known volumes', async () => {
+    const { candidates, labels } = twoVolumes();
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(withKnown([kv('精绝古城', 1, '初入'), kv('云南虫谷', 3, '再入'), kv('昆仑神宫', 4, '出谷')]));
+    const r = await planVolumes(candidates, labels, book, db);
+    expect(r.plan).toEqual([
+      { type: 'volume', startId: 0, name: '精绝古城' }, { type: 'volume', startId: 3, name: '云南虫谷' },
+      { type: 'volume', startId: 5, name: '昆仑神宫' },
+    ]);
+    expect(r.notes.join('\n')).toContain('采用 AI 对本书的了解定出 3 卷');
+  });
+
+  it('keeps parts when adopting known volumes', async () => {
+    const { candidates, labels } = twoVolumes();
+    const raw = JSON.stringify({ groups: [{ type: 'part', startId: 0, name: '' }, ...groups], knownVolumes: [kv('精绝古城', 1, '初入'), kv('云南虫谷', 3, '再入'), kv('昆仑神宫', 4, '出谷')] });
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(raw);
+    const r = await planVolumes(candidates, labels, book, db);
+    expect(r.plan![0]).toEqual({ type: 'part', startId: 0, name: '' });
+    expect(r.plan).toHaveLength(4);
+  });
+
+  it('ignores bad known volumes without re-asking', async () => {
+    const { candidates, labels } = twoVolumes();
+    const chat = jest.spyOn(aiManager, 'chat').mockResolvedValue(withKnown([kv('精绝古城', 1, '初入'), kv('云南虫谷', 3, '再入'), kv('昆仑神宫', 4, '瞎编')]));
+    const r = await planVolumes(candidates, labels, book, db);
+    expect(r.plan).toEqual(groups);
+    expect(r.notes.join('\n')).toContain('AI 提供的本书分卷未采用');
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+
+  it('no note when knownVolumes absent', async () => {
+    const { candidates, labels } = twoVolumes();
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(withKnown([]));
+    const r = await planVolumes(candidates, labels, book, db);
+    expect(r.plan).toEqual(groups);
+    expect(r.notes.join('\n')).not.toContain('AI 提供的本书分卷');
+  });
+});

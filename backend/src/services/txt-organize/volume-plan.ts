@@ -18,9 +18,16 @@ export const VOLUME_PLAN_INSTRUCTIONS = `你是中文网络小说 TXT 的目录�
 6. 「正文」「正文卷」「作品相关」是栏目标签，不是卷名：这样的行仍可以是某个卷的起点，但卷名必须留空字符串。
 7. startId 是该部 / 卷开始的那一行的 #id，必须是提纲里实际列出的 id（不能是「省略」的行）。若这一行是独立的部 / 卷标题行，startId 就是标题行；若是章节行，说明这个部 / 卷是推断出来的（没有独立标题行），这一章是它的第一章。部和它的第一卷可以使用同一个 startId。部、卷各自的 startId 必须严格递增。
 8. 全书没有分卷就返回空数组。
+9. 原文没有依据的地方（没有卷标题行、没有卷末标记、章名前缀也没变化）不要建卷，不要凭感觉切分。
+
+另外，如果你确实熟悉这本书、清楚它的官方分卷，可以在 knownVolumes 里按先后顺序列出全书每一卷（包括原文已有标记的卷、番外），每卷写：
+- name：卷名（不含「第X卷」编号）
+- startChapterNo：该卷第一章在原文里的章号（阿拉伯数字）
+- startChapterTitle：该卷第一章的章名（不含「第N章」）
+程序会用原文逐卷核对章号和章名，任何一卷对不上，整张 knownVolumes 作废。不确定就返回空数组，不要猜。
 
 只返回 JSON，格式：
-{"groups":[{"type":"part","startId":3,"name":""},{"type":"volume","startId":3,"name":"精绝古城"},{"type":"volume","startId":120,"name":"云南虫谷"}],"notes":[]}`;
+{"groups":[{"type":"part","startId":3,"name":""},{"type":"volume","startId":3,"name":"精绝古城"},{"type":"volume","startId":120,"name":"云南虫谷"}],"knownVolumes":[{"name":"精绝古城","startChapterNo":1,"startChapterTitle":"……"}],"notes":[]}`;
 
 /** 栏目标签，不是卷名 */
 const SECTION_LABELS = ['正文', '正文卷', '作品相关'];
@@ -30,7 +37,7 @@ const squash = (s: string) => s.replace(/\s+/g, '');
 
 export function validatePlan(
   raw: string, candidates: Candidate[], labels: Label[], outline: Outline,
-): { groups: PlanGroup[] } | { error: string } {
+): { groups: PlanGroup[]; knownVolumes?: unknown } | { error: string } {
   const obj = extractJsonObject(raw);
   if (!obj || !Array.isArray(obj.groups)) return { error: '无法解析 JSON，或缺少 groups 数组' };
 
@@ -87,7 +94,7 @@ export function validatePlan(
     }
     g.name = sources.some(s => squash(s).includes(name)) ? trimTitleEdge(g.name) : '';
   }
-  return { groups: dropBaselessVolumes(groups, candidates, labels) };
+  return { groups: dropBaselessVolumes(groups, candidates, labels), knownVolumes: obj.knownVolumes };
 }
 
 /**
@@ -117,16 +124,26 @@ export async function planVolumes(
 
   const base = `${VOLUME_PLAN_INSTRUCTIONS}\n\n书名：${book.title}\n作者：${book.author || '未知'}\n\n全书目录提纲：\n${outline.text}`;
   let reason = '';
+  const extra: string[] = [];
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const prompt = attempt === 0 ? base
         : `${base}\n\n你上一次的回答不合格：${reason}\n请改正后重新只返回 JSON。`;
       const res = validatePlan(await chatWithRetry(prompt, db), candidates, labels, outline);
       if ('groups' in res) {
+        if (Array.isArray(res.knownVolumes) && res.knownVolumes.length > 0) {
+          const known = validateKnownVolumes(res.knownVolumes, res.groups, candidates, labels);
+          if ('volumes' in known) {
+            const plan = [...res.groups.filter(g => g.type === 'part'), ...known.volumes]
+              .sort((a, b) => a.startId - b.startId || (a.type === 'part' ? -1 : 1) - (b.type === 'part' ? -1 : 1));
+            return { plan, notes: [`全书定卷：采用 AI 对本书的了解定出 ${known.volumes.length} 卷（各卷起始章名均与原文核对一致）`] };
+          }
+          extra.push(`AI 提供的本书分卷未采用：${known.error}`);
+        }
         const parts = res.groups.filter(g => g.type === 'part').length;
         const volumes = res.groups.length - parts;
         const note = res.groups.length === 0 ? '全书定卷：AI 判断全书不分卷' : `全书定卷：AI 定出 ${parts} 部 ${volumes} 卷`;
-        return { plan: res.groups, notes: [note] };
+        return { plan: res.groups, notes: [note, ...extra] };
       }
       reason = res.error;
     }
