@@ -14,13 +14,16 @@ export const VOLUME_PLAN_INSTRUCTIONS = `你是中文网络小说 TXT 的目录�
 3. 作者写错的卷号（重复、跳号、笔误）以前后文为准，不要照搬。
 4. 正文里出现的书名、说明文字不是卷。
 5. 卷名原样摘自原文，不含「第X卷」之类的编号、书名号、「前言」等字样；原文没有卷名就留空字符串。不要自己编号，编号由程序加。
-6. startId 是该部 / 卷开始的那一行的 #id，必须是提纲里实际列出的 id（不能是「省略」的行）。若这一行是独立的部 / 卷标题行，startId 就是标题行；若是章节行，说明这个部 / 卷是推断出来的（没有独立标题行），这一章是它的第一章。部和它的第一卷可以使用同一个 startId。部、卷各自的 startId 必须严格递增。
-7. 全书没有分卷就返回空数组。
+6. 「正文」「正文卷」「作品相关」是栏目标签，不是卷名：这样的行仍可以是某个卷的起点，但卷名必须留空字符串。
+7. startId 是该部 / 卷开始的那一行的 #id，必须是提纲里实际列出的 id（不能是「省略」的行）。若这一行是独立的部 / 卷标题行，startId 就是标题行；若是章节行，说明这个部 / 卷是推断出来的（没有独立标题行），这一章是它的第一章。部和它的第一卷可以使用同一个 startId。部、卷各自的 startId 必须严格递增。
+8. 全书没有分卷就返回空数组。
 
 只返回 JSON，格式：
 {"groups":[{"type":"part","startId":3,"name":""},{"type":"volume","startId":3,"name":"精绝古城"},{"type":"volume","startId":120,"name":"云南虫谷"}],"notes":[]}`;
 
 const TITLE_EDGE_RE = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
+/** 栏目标签，不是卷名 */
+const SECTION_LABELS = ['正文', '作品相关'];
 const squash = (s: string) => s.replace(/\s+/g, '');
 
 export function validatePlan(
@@ -75,7 +78,7 @@ export function validatePlan(
   // 卷名必须出自起点行或其后前 3 个章节行，否则清空（不影响整体）
   for (const g of groups) {
     const name = squash(g.name.replace(TITLE_EDGE_RE, ''));
-    if (!name) { g.name = ''; continue; }
+    if (!name || SECTION_LABELS.includes(name)) { g.name = ''; continue; }
     const sources = [textOf(g.startId)];
     for (let i = g.startId, n = 0; i < candidates.length && n < 3; i++) {
       if (isChapter(i)) { sources.push(textOf(i)); n++; }

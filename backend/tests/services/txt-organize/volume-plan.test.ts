@@ -97,6 +97,12 @@ describe('validatePlan', () => {
     expect(r.groups[0].name).toBe('');
   });
 
+  it('clears section-label name', () => {
+    const { candidates, labels, outline } = build([['正文卷', 'volume'], ['第一章 a', 'chapter']]);
+    const r = validatePlan(J([{ type: 'volume', startId: 0, name: '正文' }]), candidates, labels, outline) as { groups: { name: string }[] };
+    expect(r.groups[0].name).toBe('');
+  });
+
   it('strips book-title marks', () => {
     const { candidates, labels, outline } = build([['《精绝古城》', 'volume'], ['第一章 a', 'chapter']]);
     const r = validatePlan(J([{ type: 'volume', startId: 0, name: '《精绝古城》' }]), candidates, labels, outline) as { groups: { name: string }[] };
