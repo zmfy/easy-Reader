@@ -3,7 +3,7 @@ import { aiManager } from '../../../src/ai/ai-manager';
 import { Candidate } from '../../../src/services/txt-organize/candidates';
 import { judgeRetry, Label, LabelType } from '../../../src/services/txt-organize/judge';
 import { buildOutline } from '../../../src/services/txt-organize/outline';
-import { planVolumes, validatePlan, VOLUME_PLAN_INSTRUCTIONS } from '../../../src/services/txt-organize/volume-plan';
+import { dropBaselessVolumes, planVolumes, validatePlan, VOLUME_PLAN_INSTRUCTIONS } from '../../../src/services/txt-organize/volume-plan';
 
 const db = new Database(':memory:');
 const book = { title: '测试书', author: '某作者' };
@@ -189,5 +189,43 @@ describe('planVolumes', () => {
     const r = await planVolumes(candidates, labels, book, db);
     expect(r.plan).toBeNull();
     expect(r.notes[0]).toContain('boom');
+  });
+});
+
+describe('dropBaselessVolumes', () => {
+  const run = (rows: Array<[string, LabelType]>, groups: Array<{ type: 'part' | 'volume'; startId: number; name: string }>) => {
+    const { candidates, labels } = build(rows);
+    return dropBaselessVolumes(groups, candidates, labels);
+  };
+
+  it('drops unnamed volume starting mid-run', () => {
+    const r = run(
+      [['第一卷 甲', 'volume'], ['第1章 a', 'chapter'], ['第2章 b', 'chapter'], ['第3章 c', 'chapter']],
+      [{ type: 'volume', startId: 0, name: '甲' }, { type: 'volume', startId: 2, name: '' }],
+    );
+    expect(r).toEqual([{ type: 'volume', startId: 0, name: '甲' }]);
+  });
+
+  it('keeps unnamed volume after end marker', () => {
+    const groups = [{ type: 'volume' as const, startId: 0, name: '' }, { type: 'volume' as const, startId: 2, name: '' }];
+    expect(run([['第1章 a', 'chapter'], ['第一卷（完）', 'noise'], ['第2章 b', 'chapter']], groups)).toEqual(groups);
+  });
+
+  it('keeps unnamed volume on prefix change', () => {
+    const groups = [{ type: 'volume' as const, startId: 0, name: '' }, { type: 'volume' as const, startId: 1, name: '' }];
+    expect(run([['甲之一 第1章 a', 'chapter'], ['乙之二 第1章 b', 'chapter']], groups)).toEqual(groups);
+  });
+
+  it('keeps unnamed volume on heading line', () => {
+    const groups = [{ type: 'volume' as const, startId: 0, name: '甲' }, { type: 'volume' as const, startId: 2, name: '' }];
+    expect(run([['第一卷 甲', 'volume'], ['第1章 a', 'chapter'], ['第三卷', 'volume'], ['第2章 b', 'chapter']], groups)).toEqual(groups);
+  });
+
+  it('validatePlan drops baseless unnamed volume', () => {
+    const { candidates, labels, outline } = build([
+      ['第一卷 甲', 'volume'], ['第1章 a', 'chapter'], ['第2章 b', 'chapter'], ['第3章 c', 'chapter'], ['第4章 d', 'chapter'],
+    ]);
+    const r = validatePlan(J([{ type: 'volume', startId: 0, name: '甲' }, { type: 'volume', startId: 4, name: '' }]), candidates, labels, outline);
+    expect(r).toEqual({ groups: [{ type: 'volume', startId: 0, name: '甲' }] });
   });
 });

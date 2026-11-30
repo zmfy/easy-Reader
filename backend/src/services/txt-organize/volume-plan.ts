@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { extractJsonObject } from '../../ai/json-extract';
 import { Candidate } from './candidates';
 import { chatWithRetry, Label } from './judge';
-import { buildOutline, isMarkerLine, Outline } from './outline';
+import { buildOutline, chapterPrefix, isMarkerLine, Outline } from './outline';
 import { headingParts, trimTitleEdge } from './structure';
 
 export interface PlanGroup { type: 'part' | 'volume'; startId: number; name: string }
@@ -87,7 +87,25 @@ export function validatePlan(
     }
     g.name = sources.some(s => squash(s).includes(name)) ? trimTitleEdge(g.name) : '';
   }
-  return { groups };
+  return { groups: dropBaselessVolumes(groups, candidates, labels) };
+}
+
+/**
+ * 去掉原文无依据的无名卷：卷名为空、起点是章节行，且与前一章节行章名前缀相同、两者之间没有含「卷 / 部」的标记行
+ * （卷末标记等）。这样的卷是 AI 凭空猜的分界，不建
+ */
+export function dropBaselessVolumes(groups: PlanGroup[], candidates: Candidate[], labels: Label[]): PlanGroup[] {
+  const isChapter = (id: number) => labels[id]?.type === 'chapter';
+  return groups.filter(g => {
+    if (g.type !== 'volume' || g.name !== '' || !isChapter(g.startId)) return true;
+    let prev = -1;
+    for (let i = g.startId - 1; i >= 0; i--) if (isChapter(i)) { prev = i; break; }
+    if (prev < 0) return true;
+    for (let i = prev + 1; i < g.startId; i++) if (isMarkerLine(candidates[i].text)) return true;
+    const a = chapterPrefix(candidates[prev].text);
+    const b = chapterPrefix(candidates[g.startId].text);
+    return a === null || b === null || a !== b;
+  });
 }
 
 export async function planVolumes(
