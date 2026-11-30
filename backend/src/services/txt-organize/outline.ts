@@ -17,6 +17,7 @@ const LEADING_DIGITS_RE = /^[\d０-９]{1,4}(?![\d０-９])/;
 
 /** 章号之前的前缀（去空白），用于判断同一段；无章号返回 null */
 export function chapterPrefix(text: string): string | null {
+  // 取第一个「第N章」：其前即为卷前缀 / 书名前缀
   const m = CHAPTER_NO_RE.exec(text);
   if (m) return text.slice(0, m.index).replace(/\s+/g, '');
   if (LEADING_DIGITS_RE.test(text)) return '';
@@ -67,7 +68,7 @@ export function buildOutline(candidates: Candidate[], labels: Label[]): Outline 
     if (!lab) continue;
     const structural = lab.type === 'part' || lab.type === 'volume' || lab.type === 'chapter';
     if (!structural && !isMarkerLine(c.text)) continue;
-    const foldable = lab.type === 'chapter' && !lab.volumeTitle && !isMarkerLine(c.text);
+    const foldable = lab.type === 'chapter' && !lab.volumeTitle;
     items.push({ c, label: lab.type, volumeTitle: lab.volumeTitle, foldPrefix: foldable ? chapterPrefix(c.text) : null });
   }
 
@@ -85,6 +86,7 @@ export function buildOutline(candidates: Candidate[], labels: Label[]): Outline 
   const build = (withNeighbours: boolean): Outline => {
     const keep = new Array<boolean>(items.length).fill(false);
     for (const [s, e] of runs) { keep[s] = true; keep[e] = true; }
+    // 注意：紧挨非折叠行的邻行本来就是段首/段尾，所以目前 tight 与 loose 结果相同，第二轮实际是空操作，由 null 兜底
     if (withNeighbours) {
       items.forEach((it, i) => {
         if (it.foldPrefix !== null) return;

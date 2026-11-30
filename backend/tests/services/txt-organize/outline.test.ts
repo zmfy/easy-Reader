@@ -59,6 +59,16 @@ describe('outline', () => {
     const o = buildOutline(candidates, labels)!;
     expect(o.text).toContain('《A》第10章');
     expect(o.text).toContain('《B》第1章');
+    expect(o.text).not.toContain('《A》第5章');
+    expect(o.text).not.toContain('《B》第5章');
+    expect(o.text.match(/…（省略 8 章）/g)).toHaveLength(2);
+  });
+
+  it('folds chapters whose title contains 部', () => {
+    const { candidates, labels } = make(Array.from({ length: 10 }, (_, i): [string, LabelType] => [`第${i + 1}章 内部消息`, 'chapter']));
+    const o = buildOutline(candidates, labels)!;
+    expect(o.text).toContain('…（省略 8 章）');
+    expect(o.ids.size).toBe(2);
   });
 
   it('keeps neighbours of marker', () => {
