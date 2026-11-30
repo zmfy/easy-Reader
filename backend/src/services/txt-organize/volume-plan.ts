@@ -1,0 +1,113 @@
+import Database from 'better-sqlite3';
+import { extractJsonObject } from '../../ai/json-extract';
+import { Candidate } from './candidates';
+import { chatWithRetry, Label } from './judge';
+import { buildOutline, isMarkerLine, Outline } from './outline';
+
+export interface PlanGroup { type: 'part' | 'volume'; startId: number; name: string }
+
+export const VOLUME_PLAN_INSTRUCTIONS = `你是中文网络小说 TXT 的目录整理助手。下面是这本书的「全书目录提纲」：每行是 #id、标签（part 部 / volume 卷 / chapter 章）、原文标题行、正文字数，有时带 volumeTitle（逐批判断时推测的卷名，仅供参考）。连续的同类章节已被折叠，写作「…（省略 N 章）」，只保留每段的首尾。请像读者一样通览全书，判断这本书怎么分部、分卷。
+
+判断要点：
+1. 卷可能由独立的卷标题行开始，也可能由章名里的书名前缀变化开始（如「鬼吹灯之精绝古城 第一章」换成「鬼吹灯之龙岭迷窟 第一章」），也可能只在前一卷末尾写了「第X卷（完）」。
+2. 卷末标记（如「第一卷（完）」）不是新卷的开始，新卷从它之后的第一章开始。
+3. 作者写错的卷号（重复、跳号、笔误）以前后文为准，不要照搬。
+4. 正文里出现的书名、说明文字不是卷。
+5. 卷名原样摘自原文，不含「第X卷」之类的编号、书名号、「前言」等字样；原文没有卷名就留空字符串。不要自己编号，编号由程序加。
+6. startId 是该部 / 卷开始的那一行的 #id，必须是提纲里实际列出的 id（不能是「省略」的行）。若这一行是独立的部 / 卷标题行，startId 就是标题行；若是章节行，说明这个部 / 卷是推断出来的（没有独立标题行），这一章是它的第一章。部和它的第一卷可以使用同一个 startId。部、卷各自的 startId 必须严格递增。
+7. 全书没有分卷就返回空数组。
+
+只返回 JSON，格式：
+{"groups":[{"type":"part","startId":3,"name":""},{"type":"volume","startId":3,"name":"精绝古城"},{"type":"volume","startId":120,"name":"云南虫谷"}],"notes":[]}`;
+
+const TITLE_EDGE_RE = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
+const squash = (s: string) => s.replace(/\s+/g, '');
+
+export function validatePlan(
+  raw: string, candidates: Candidate[], labels: Label[], outline: Outline,
+): { groups: PlanGroup[] } | { error: string } {
+  const obj = extractJsonObject(raw);
+  if (!obj || !Array.isArray(obj.groups)) return { error: '无法解析 JSON，或缺少 groups 数组' };
+
+  const labelById = new Map<number, Label>();
+  for (const l of labels) labelById.set(l.id, l);
+  const textOf = (id: number) => candidates[id]?.text ?? '';
+  const isChapter = (id: number) => labelById.get(id)?.type === 'chapter';
+
+  const groups: PlanGroup[] = [];
+  const lastStart: Record<string, number> = { part: -1, volume: -1 };
+  for (const item of obj.groups as Record<string, unknown>[]) {
+    if (!item || typeof item !== 'object') return { error: 'groups 中有不是对象的项' };
+    const { type, startId } = item;
+    if (type !== 'part' && type !== 'volume') return { error: `type 必须是 part 或 volume（收到 ${JSON.stringify(type)}）` };
+    if (typeof startId !== 'number' || !Number.isInteger(startId)) return { error: `startId 必须是整数（收到 ${JSON.stringify(startId)}）` };
+    if (item.name !== undefined && typeof item.name !== 'string') return { error: 'name 必须是字符串' };
+    if (!outline.ids.has(startId)) return { error: `startId ${startId} 不在提纲里（不能指向「省略」的行或不存在的 id）` };
+
+    let start = startId;
+    const text = textOf(start);
+    const lab = labelById.get(start)?.type;
+    if (isMarkerLine(text) && text.includes('完')) {
+      // 卷末标记不是新卷的开始：顺延到它之后的第一个章节行
+      let next = -1;
+      for (let i = start + 1; i < candidates.length; i++) if (isChapter(i)) { next = i; break; }
+      if (next < 0) return { error: `startId ${startId} 是卷末标记，其后没有章节行` };
+      start = next;
+    } else if (lab !== 'part' && lab !== 'volume' && lab !== 'chapter' && !isMarkerLine(text)) {
+      return { error: `startId ${startId} 所指行不是部 / 卷 / 章节行` };
+    }
+    if (start <= lastStart[type]) return { error: `${type} 的 startId 必须严格递增（${startId} 之前已有 ${lastStart[type]}）` };
+    lastStart[type] = start;
+    groups.push({ type, startId: start, name: typeof item.name === 'string' ? item.name : '' });
+  }
+
+  const hasVolume = groups.some(g => g.type === 'volume');
+  const batchHadVolumes = labels.some(l => l.type === 'part' || l.type === 'volume' || !!l.volumeTitle);
+  if (batchHadVolumes && !hasVolume) return { error: '逐批判断已发现部 / 卷，但没有返回任何卷，不能整体丢掉分卷' };
+
+  if (hasVolume) {
+    const first = Math.min(...groups.map(g => g.startId));
+    let before = 0;
+    for (let i = 0; i < first && i < candidates.length; i++) if (isChapter(i)) before++;
+    if (before > 3) return { error: `第一个部 / 卷（#${first}）之前还有 ${before} 个章节行，开头的卷被漏掉了` };
+  }
+
+  // 卷名必须出自起点行或其后前 3 个章节行，否则清空（不影响整体）
+  for (const g of groups) {
+    const name = squash(g.name.replace(TITLE_EDGE_RE, ''));
+    if (!name) { g.name = ''; continue; }
+    const sources = [textOf(g.startId)];
+    for (let i = g.startId, n = 0; i < candidates.length && n < 3; i++) {
+      if (isChapter(i)) { sources.push(textOf(i)); n++; }
+    }
+    g.name = sources.some(s => squash(s).includes(name)) ? g.name.replace(TITLE_EDGE_RE, '') : '';
+  }
+  return { groups };
+}
+
+export async function planVolumes(
+  candidates: Candidate[], labels: Label[],
+  book: { title: string; author?: string | null }, db: Database.Database,
+): Promise<{ plan: PlanGroup[] | null; notes: string[] }> {
+  const outline = buildOutline(candidates, labels);
+  if (!outline) return { plan: null, notes: ['全书定卷未采用：目录提纲过长'] };
+
+  const base = `${VOLUME_PLAN_INSTRUCTIONS}\n\n书名：${book.title}\n作者：${book.author || '未知'}\n\n全书目录提纲：\n${outline.text}`;
+  let reason = '';
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const prompt = attempt === 0 ? base
+        : `${base}\n\n你上一次的回答不合格：${reason}\n请改正后重新只返回 JSON。`;
+      const res = validatePlan(await chatWithRetry(prompt, db), candidates, labels, outline);
+      if ('groups' in res) {
+        const parts = res.groups.filter(g => g.type === 'part').length;
+        const volumes = res.groups.length - parts;
+        return { plan: res.groups, notes: [`全书定卷：AI 定出 ${parts} 部 ${volumes} 卷`] };
+      }
+      reason = res.error;
+    }
+  } catch (e) {
+    return { plan: null, notes: [`全书定卷未采用：AI 调用失败（${e instanceof Error ? e.message : String(e)}）`] };
+  }
+  return { plan: null, notes: [`全书定卷未采用：${reason}`] };
+}
