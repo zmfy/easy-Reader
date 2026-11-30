@@ -83,16 +83,23 @@
                         AI 填充
                       </el-button>
                     </el-tooltip>
-                    <el-button
+                    <el-tooltip
                       v-if="!editing && book.organized_from && restoreStatus"
-                      :disabled="!restoreStatus.available"
-                      :title="restoreStatus.available ? '' : restoreStatus.reason"
-                      :loading="restoring"
-                      @click="handleRestore"
+                      placement="top"
+                      :disabled="restoreStatus.available"
+                      :content="restoreStatus.reason"
                     >
-                      <IconRestore v-if="!restoring" :size="16" :stroke-width="1.75" />
-                      恢复原书
-                    </el-button>
+                      <span>
+                        <el-button
+                          :disabled="!restoreStatus.available"
+                          :loading="restoring"
+                          @click="handleRestore"
+                        >
+                          <IconRestore v-if="!restoring" :size="16" :stroke-width="1.75" />
+                          恢复原书
+                        </el-button>
+                      </span>
+                    </el-tooltip>
                     <el-button v-if="!editing" type="danger" plain :loading="deleting" @click="handleDelete">
                       <IconTrash v-if="!deleting" :size="16" :stroke-width="1.75" />
                       删除
@@ -323,7 +330,8 @@ async function handleRestore() {
     const r = resp.data.data
     if (!r) return
     const m = r.migrated
-    ElMessage.success(`已恢复原书：迁回进度 ${m.progress} 条、书签 ${m.bookmarks} 条、书架 ${m.shelf} 条、阅读历史 ${m.history} 条`)
+    ElMessage.success(`已恢复原书：迁回进度 ${m.progress} 条、书签 ${m.bookmarks} 条、书架 ${m.shelf} 条、阅读历史 ${m.history} 条${m.prefs > 0 ? `、只看章节设置 ${m.prefs} 条` : ''}`)
+    if (r.warnings?.length) ElMessage.warning('整理版文件清理时有问题：' + r.warnings.join('；'))
     router.replace('/book/' + r.originalId)
   } catch (err) {
     ElMessage.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || '恢复原书失败')

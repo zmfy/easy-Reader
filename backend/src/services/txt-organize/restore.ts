@@ -144,7 +144,8 @@ export async function restoreOriginal(db: Database.Database, organizedId: string
     }
     migrateBack(db, organizedId, origId, mapper, mappedProgress, originalToc, summary);
     // 采纳时从原书复制到整理版的书目信息 / AI 书目信息复制回去（采纳后在整理版上的修改不丢）
-    const inherited = INHERITED_COLUMNS.join(', ');
+    // 书名/作者/简介/分类也一并带回（采纳时整理版已改回原书名；封面不带：整理版封面副本随后删除）
+    const inherited = [...INHERITED_COLUMNS, 'title', 'author', 'summary', 'category'].join(', ');
     db.prepare(`UPDATE books SET (${inherited}) = (SELECT ${inherited} FROM books WHERE id = ?) WHERE id = ?`).run(organizedId, origId);
     db.prepare(
       `INSERT OR REPLACE INTO book_ai_metadata (book_id, recommended_tags, similar_works, generated_by, generated_at, adaptations)

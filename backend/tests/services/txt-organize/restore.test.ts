@@ -297,6 +297,14 @@ describe('restoreOriginal', () => {
     expect(rowsOf('book_ai_metadata', fx.orgId, 'book_id')).toEqual([]);
   });
 
+  it('copies title author summary category back but not cover_url', async () => {
+    const fx = await makeAdopted();
+    const cover = book(fx.origId)!.cover_url;
+    db.prepare("UPDATE books SET title = '青牛记（修订）', author = '新作者', summary = '新简介', category = '新分类', cover_url = '/covers/changed.jpg' WHERE id = ?").run(fx.orgId);
+    await restoreOriginal(db, fx.orgId, 'admin1');
+    expect(book(fx.origId)).toMatchObject({ title: '青牛记（修订）', author: '新作者', summary: '新简介', category: '新分类', cover_url: cover });
+  });
+
   it('keeps original AI metadata when organized has none', async () => {
     const fx = await makeAdopted(f => {
       db.prepare("INSERT INTO book_ai_metadata (book_id, recommended_tags, similar_works, generated_by) VALUES (?, '[\"仙侠\"]', '[]', 'deepseek')").run(f.origId);
