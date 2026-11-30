@@ -217,8 +217,8 @@ export async function applyOrganizeDecision(
   return summary;
 }
 
-/** 采用整理版时从原书复制到整理版的列 */
-const INHERITED_COLUMNS = [
+/** 采用整理版时从原书复制到整理版的列（恢复原书时反向复制回去） */
+export const INHERITED_COLUMNS = [
   'is_finished', 'tags', 'rating', 'publish_date', 'finish_date', 'series_id',
   'manually_edited_fields', 'ai_fill_version', 'ai_fill_status', 'ai_reviewed_at',
 ];

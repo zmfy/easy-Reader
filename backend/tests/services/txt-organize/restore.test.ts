@@ -168,6 +168,11 @@ describe('getRestoreStatus', () => {
     expect(getRestoreStatus(db, fx.orgId)).toMatchObject({ available: false, reason: '原书文件已不存在', originalId: fx.origId });
   });
 
+  it('status unavailable while organized book is still pending review', async () => {
+    const fx = await makeOrganized();
+    expect(getRestoreStatus(db, fx.orgId)).toEqual({ available: false, reason: '整理版还在审核中，请在审核页处理' });
+  });
+
   it('status unavailable for non-organized book', async () => {
     const fx = await makeAdopted();
     expect(getRestoreStatus(db, fx.origId)).toEqual({ available: false, reason: '这本书不是整理版' });
@@ -277,6 +282,30 @@ describe('restoreOriginal', () => {
     expect(rowsOf('reading_progress', fx.origId).map(r => [r.id, r.chapter_index, r.paragraph_index])).toEqual([['p-orig-newer', 1, 1]]);
   });
 
+  it('copies book metadata and AI metadata back to original', async () => {
+    const fx = await makeAdopted(f => {
+      db.prepare("UPDATE books SET tags = '[\"旧\"]', rating = 2, is_finished = 0 WHERE id = ?").run(f.origId);
+      db.prepare("INSERT INTO book_ai_metadata (book_id, recommended_tags, similar_works, generated_by) VALUES (?, '[\"仙侠\"]', '[]', 'deepseek')").run(f.origId);
+    });
+    // 采纳后管理员在整理版上改了书目信息、重新生成了 AI 书目信息
+    db.prepare("UPDATE books SET tags = '[\"新\"]', rating = 5, is_finished = 1 WHERE id = ?").run(fx.orgId);
+    db.prepare("UPDATE book_ai_metadata SET recommended_tags = '[\"玄幻\"]', generated_by = 'minmax' WHERE book_id = ?").run(fx.orgId);
+
+    await restoreOriginal(db, fx.orgId, 'admin1');
+    expect(book(fx.origId)).toMatchObject({ tags: '["新"]', rating: 5, is_finished: 1, title: '青牛记', status: 'normal' });
+    expect(rowsOf('book_ai_metadata', fx.origId, 'book_id')).toEqual([expect.objectContaining({ recommended_tags: '["玄幻"]', generated_by: 'minmax' })]);
+    expect(rowsOf('book_ai_metadata', fx.orgId, 'book_id')).toEqual([]);
+  });
+
+  it('keeps original AI metadata when organized has none', async () => {
+    const fx = await makeAdopted(f => {
+      db.prepare("INSERT INTO book_ai_metadata (book_id, recommended_tags, similar_works, generated_by) VALUES (?, '[\"仙侠\"]', '[]', 'deepseek')").run(f.origId);
+    });
+    db.prepare('DELETE FROM book_ai_metadata WHERE book_id = ?').run(fx.orgId);
+    await restoreOriginal(db, fx.orgId, 'admin1');
+    expect(rowsOf('book_ai_metadata', fx.origId, 'book_id')).toEqual([expect.objectContaining({ recommended_tags: '["仙侠"]' })]);
+  });
+
   it('repoints other duplicates to original', async () => {
     const fx = await makeAdopted();
     db.prepare("INSERT INTO books (id, title, file_path, file_format, status, duplicate_of) VALUES ('dup', '青牛记', '/x/dup.txt', 'txt', 'duplicate', ?)")
@@ -317,6 +346,45 @@ describe('restoreOriginal', () => {
     db.prepare('DELETE FROM txt_organize_jobs WHERE id = ?').run(created.id);
     expect(created.id).not.toBe(fx.jobId);
     expect(created.status).toBe('pending');
+  });
+
+  it('throws RestoreError and changes nothing when state changes during mapping', async () => {
+    const fx = await makeAdopted(f => {
+      db.prepare(
+        `INSERT INTO reading_progress (id, user_id, book_id, chapter_index, paragraph_index, paragraph_offset, updated_at)
+         VALUES ('p1', 'u1', ?, 3, 5, 0, '2026-11-20 10:00:00')`
+      ).run(f.origId);
+    });
+    const snapshot = () => ({
+      books: db.prepare('SELECT * FROM books ORDER BY id').all(),
+      progress: db.prepare('SELECT * FROM reading_progress ORDER BY id').all(),
+      map: db.prepare('SELECT * FROM txt_organize_chapter_map ORDER BY chapter_index').all(),
+      jobs: db.prepare('SELECT * FROM txt_organize_jobs').all(),
+      audit: db.prepare("SELECT * FROM audit_log WHERE action = 'organize_restore'").all(),
+    });
+    let before: ReturnType<typeof snapshot> | undefined;
+    const realCreate = PositionMapper.create.bind(PositionMapper);
+    const spy = jest.spyOn(PositionMapper, 'create').mockImplementation(async (...args) => {
+      const mapper = await realCreate(...args);
+      // 换算期间原书被别的操作改回正常书（不再是整理版的隐藏副本）
+      db.prepare("UPDATE books SET status = 'normal', duplicate_of = NULL WHERE id = ?").run(fx.origId);
+      before = snapshot();
+      return mapper;
+    });
+    try {
+      await expect(restoreOriginal(db, fx.orgId, 'admin1'))
+        .rejects.toMatchObject({ name: 'RestoreError', message: expect.stringContaining('原书记录已不存在') });
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+    // 事务内的复核拦下：换算之后数据库没有任何改动，整理版文件和封面都还在
+    expect(before).toBeDefined();
+    expect(snapshot()).toEqual(before);
+    expect(rowsOf('reading_progress', fx.orgId)).toHaveLength(1);
+    expect(job(fx.jobId)).toMatchObject({ status: 'done' });
+    expect(fs.existsSync(fx.orgFile)).toBe(true);
+    expect(fs.existsSync(fx.coverFile)).toBe(true);
   });
 
   it('throws RestoreError and changes nothing when unavailable', async () => {

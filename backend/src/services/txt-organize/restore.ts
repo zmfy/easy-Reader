@@ -5,12 +5,13 @@ import { removeCoverFiles } from '../../utils/cover';
 import { deleteBookRelations } from '../relation-cleanup';
 import { writeAudit } from '../audit-log';
 import type { OrganizedDuplicatePayload } from './job';
+import { INHERITED_COLUMNS } from './apply';
 import { PositionMapper, ReadingPos } from './position-map';
 import { organizedDir } from './writer';
 
 /**
  * 整理版恢复原书（apply.ts keep_new_hide_old 的反向）：
- * 读者在整理版上的进度 / 书签 / 书架 / 历史 / 「只看章节」设置迁回隐藏的原书，原书恢复为正常书，整理版删除，
+ * 读者在整理版上的进度 / 书签 / 书架 / 历史 / 「只看章节」设置迁回隐藏的原书，书目信息 / AI 书目信息复制回原书，原书恢复为正常书，整理版删除，
  * 整理任务记为 restored（之后可以重新整理）。原 TXT 文件不动。
  * 位置换算要解析原书（异步），所以先在事务外算好，事务里只写库；整理版 EPUB 和封面副本在提交后删除。
  */
@@ -42,6 +43,7 @@ export class RestoreError extends Error {
 interface OrganizedRow {
   id: string;
   file_path: string;
+  status: string;
   organized_from: string | null;
   organized_job_id: string | null;
 }
@@ -61,10 +63,11 @@ function check(db: Database.Database, organizedId: string): {
   original?: OriginalRow;
   srcPath?: string;
 } {
-  const organized = db.prepare('SELECT id, file_path, organized_from, organized_job_id FROM books WHERE id = ?').get(organizedId) as
+  const organized = db.prepare('SELECT id, file_path, status, organized_from, organized_job_id FROM books WHERE id = ?').get(organizedId) as
     | OrganizedRow
     | undefined;
   if (!organized?.organized_from) return { status: { available: false, reason: '这本书不是整理版' } };
+  if (organized.status === 'pending_review') return { status: { available: false, reason: '整理版还在审核中，请在审核页处理' } };
   const original = db.prepare('SELECT id, title, file_path, status, duplicate_of FROM books WHERE id = ?').get(organized.organized_from) as
     | OriginalRow
     | undefined;
@@ -140,6 +143,13 @@ export async function restoreOriginal(db: Database.Database, organizedId: string
       throw new RestoreError(again.status.reason ?? '状态已变化，请刷新后重试');
     }
     migrateBack(db, organizedId, origId, mapper, mappedProgress, originalToc, summary);
+    // 采纳时从原书复制到整理版的书目信息 / AI 书目信息复制回去（采纳后在整理版上的修改不丢）
+    const inherited = INHERITED_COLUMNS.join(', ');
+    db.prepare(`UPDATE books SET (${inherited}) = (SELECT ${inherited} FROM books WHERE id = ?) WHERE id = ?`).run(organizedId, origId);
+    db.prepare(
+      `INSERT OR REPLACE INTO book_ai_metadata (book_id, recommended_tags, similar_works, generated_by, generated_at, adaptations)
+       SELECT ?, recommended_tags, similar_works, generated_by, generated_at, adaptations FROM book_ai_metadata WHERE book_id = ?`
+    ).run(origId, organizedId);
 
     db.prepare("UPDATE books SET status = 'normal', duplicate_of = NULL WHERE id = ?").run(origId);
     // 原来指向整理版的副本改为指向原书
