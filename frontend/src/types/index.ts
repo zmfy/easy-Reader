@@ -194,6 +194,11 @@ export interface ScanBatch {
   organize_title?: string | null
 }
 
+/** 读者对某本书的偏好 */
+export interface ReaderBookPrefs {
+  tocChaptersOnly: boolean
+}
+
 /** TXT 目录 AI 整理任务（notes 只有管理员能看到；requested_by 只有管理员和发起人本人能看到） */
 export interface OrganizeJob {
   id: string

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildTocTree, visibleTocRows, tocAncestors } from './toc-tree'
+import { buildTocTree, visibleTocRows, tocAncestors, flatTocRows } from './toc-tree'
 
 const ch = (index: number, level?: number) => ({ index, title: `c${index}`, level })
 
@@ -79,5 +79,22 @@ describe('group rows that are not chapters (TXT「第一部 小丑」)', () => {
   it('chapters inside a group have the group as ancestor', () => {
     expect(tocAncestors(tree, 2)).toEqual([-1])
     expect(visibleTocRows(tree, new Set([-1]), false).map(r => r.index)).toEqual([0, -1, 1, 2, -2])
+  })
+})
+
+describe('flatTocRows（只看章节）', () => {
+  const CH = [
+    { index: 0, title: '前言', level: 0 },
+    { index: 1, title: '第一章', level: 1, groupTitle: '第一部 小丑' },
+    { index: 2, title: '第二章', level: 1 },
+    { index: 3, title: '第三章', level: 1, groupTitle: '第二部 无面人' },
+  ]
+  const tree = buildTocTree(CH)
+
+  it('flat rows skip groups and keep reverse order', () => {
+    const rows = flatTocRows(tree, false)
+    expect(rows.map(r => r.index)).toEqual([0, 1, 2, 3])
+    expect(rows.every(r => r.index >= 0 && r.depth === 0 && !r.hasChildren && !r.expanded)).toBe(true)
+    expect(flatTocRows(tree, true).map(r => r.index)).toEqual([3, 2, 1, 0])
   })
 })

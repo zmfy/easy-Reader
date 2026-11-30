@@ -420,9 +420,14 @@
           </div>
           <div class="toc-sub">
             <span class="toc-status">{{ tocTab === 'toc' ? tocStatus : `${reader.bookmarks.value.length} 个书签` }}</span>
-            <button v-if="tocTab === 'toc'" class="toc-action" @click="tocReversed = !tocReversed">
-              <IconArrowsSort :size="15" :stroke-width="1.75" />{{ tocReversed ? '正序' : '倒序' }}
-            </button>
+            <template v-if="tocTab === 'toc'">
+              <button v-if="tocTree.hasNesting" class="toc-action" @click="toggleChaptersOnly">
+                <component :is="tocChaptersOnly ? IconListDetails : IconList" :size="15" :stroke-width="1.75" />{{ tocChaptersOnly ? '按卷' : '只看章节' }}
+              </button>
+              <button class="toc-action" @click="tocReversed = !tocReversed">
+                <IconArrowsSort :size="15" :stroke-width="1.75" />{{ tocReversed ? '正序' : '倒序' }}
+              </button>
+            </template>
             <button v-else class="toc-action" @click="handleAddBookmark">
               <IconBookmarkPlus :size="15" :stroke-width="1.75" />添加当前位置
             </button>
@@ -432,14 +437,14 @@
               <li v-for="row in tocRows" :key="row.index">
                 <a
                   class="toc-link"
-                  :class="{ current: row.index === reader.currentChapterIndex.value, read: row.index >= 0 && row.index < reader.currentChapterIndex.value, nested: tocTree.hasNesting, group: row.index < 0 }"
-                  :style="tocTree.hasNesting ? { paddingLeft: `${4 + row.depth * 18}px` } : undefined"
+                  :class="{ current: row.index === reader.currentChapterIndex.value, read: row.index >= 0 && row.index < reader.currentChapterIndex.value, nested: tocTree.hasNesting && !tocChaptersOnly, group: row.index < 0 }"
+                  :style="tocTree.hasNesting && !tocChaptersOnly ? { paddingLeft: `${4 + row.depth * 18}px` } : undefined"
                   :title="row.title ?? tocTitle(row.index)"
                   @click="row.index < 0 ? toggleTocNode(row.index) : jumpToChapter(row.index)"
                 >
                   <!-- 多层目录：有下级的显示箭头，点箭头展开 / 收起，点标题跳转 -->
                   <button
-                    v-if="tocTree.hasNesting"
+                    v-if="tocTree.hasNesting && !tocChaptersOnly"
                     class="toc-caret"
                     :class="{ open: row.expanded, leaf: !row.hasChildren }"
                     :tabindex="row.hasChildren ? 0 : -1"
@@ -495,7 +500,7 @@
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, onUnmounted, nextTick } from 'vue'
 import { formatServerTime } from '@/utils/time'
 import { resolveBack } from '@/utils/page-back'
-import { buildTocTree, visibleTocRows, tocAncestors } from '@/utils/toc-tree'
+import { buildTocTree, visibleTocRows, flatTocRows, tocAncestors } from '@/utils/toc-tree'
 import { useRoute, useRouter } from 'vue-router'
 import { useReader, errorMessage } from '@/composables/useReader'
 import { useReaderStore } from '@/stores/reader'
@@ -512,7 +517,7 @@ import { historyApi } from '@/api/history'
 import { useShelfToggle } from '@/composables/useShelfToggle'
 import { shouldOfferRecap, daysSince, awayLabel, askHistory, type AskMessage } from '@/utils/reader-ai'
 import { useListen, LISTEN_RATES, type SleepMode } from '@/composables/useListen'
-import { IconAlertTriangle, IconArrowsSort, IconBook2, IconBookmark, IconBooks, IconBookmarkPlus, IconChevronLeft, IconChevronRight, IconList, IconClock, IconHeadphones, IconHistory, IconLoader2, IconMoon, IconPlayerPauseFilled, IconPlayerPlayFilled, IconPlayerSkipBack, IconPlayerSkipForward, IconRefresh, IconSend, IconSettings, IconSparkles, IconSun, IconTrash, IconX } from '@tabler/icons-vue'
+import { IconAlertTriangle, IconArrowsSort, IconBook2, IconBookmark, IconBooks, IconBookmarkPlus, IconChevronLeft, IconChevronRight, IconList, IconListDetails, IconClock, IconHeadphones, IconHistory, IconLoader2, IconMoon, IconPlayerPauseFilled, IconPlayerPlayFilled, IconPlayerSkipBack, IconPlayerSkipForward, IconRefresh, IconSend, IconSettings, IconSparkles, IconSun, IconTrash, IconX } from '@tabler/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -1060,7 +1065,29 @@ const bookProgress = computed(() => {
 // 多层目录（套装 EPUB、TXT 分卷）按树折叠显示；单层目录与原来的平铺列表一致
 const tocTree = computed(() => buildTocTree(reader.chapters.value))
 const tocExpanded = ref(new Set<number>())
-const tocRows = computed(() => visibleTocRows(tocTree.value, tocExpanded.value, tocReversed.value))
+const tocChaptersOnly = ref(false)
+const tocRows = computed(() => tocChaptersOnly.value
+  ? flatTocRows(tocTree.value, tocReversed.value)
+  : visibleTocRows(tocTree.value, tocExpanded.value, tocReversed.value))
+
+// 「只看章节」偏好随书加载（失败当 false）；切换即保存，失败回滚
+async function loadTocPrefs() {
+  try {
+    tocChaptersOnly.value = !!(await readerApi.getPrefs(bookId)).data.data?.tocChaptersOnly
+  } catch {
+    tocChaptersOnly.value = false
+  }
+}
+async function toggleChaptersOnly() {
+  const next = !tocChaptersOnly.value
+  tocChaptersOnly.value = next
+  try {
+    await readerApi.savePrefs(bookId, { tocChaptersOnly: next })
+  } catch {
+    tocChaptersOnly.value = !next
+    ElMessage.error('保存失败')
+  }
+}
 
 function tocTitle(index: number) {
   const title = reader.chapters.value[index]?.title
@@ -1516,6 +1543,7 @@ onMounted(async () => {
   window.addEventListener('keydown', handleKeydown)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   loadBookInfo()
+  loadTocPrefs()
   refreshShelf()
   // 阅读历史：一进来就记（含原生 PDF、查看模式），只记打开时间，不改阅读位置
   historyApi.record(bookId).catch(() => {})

@@ -78,3 +78,11 @@ export function visibleTocRows(tree: TocTree, expanded: Set<number>, reversed: b
   walk(tree.filter(n => n.parent === null).map(n => n.index))
   return rows
 }
+
+/** 只看章节：去掉没有正文的分组行，其余按阅读顺序平铺（不缩进、不折叠） */
+export function flatTocRows(tree: TocTree, reversed: boolean): TocRow[] {
+  const rows = tree
+    .filter(n => n.index >= 0)
+    .map(n => ({ index: n.index, title: n.title, depth: 0, hasChildren: false, expanded: false }))
+  return reversed ? rows.reverse() : rows
+}

@@ -1,5 +1,5 @@
 import http from './http'
-import type { ApiResponse, Chapter, ReadingProgress, ReadingAnchor, Bookmark, AiRecap, AiAnswer, OrganizeStatus, OrganizeJob } from '@/types'
+import type { ApiResponse, Chapter, ReadingProgress, ReadingAnchor, Bookmark, AiRecap, AiAnswer, OrganizeStatus, OrganizeJob, ReaderBookPrefs } from '@/types'
 
 export const readerApi = {
   // 最近读的书（PWA 启动进入）；没有 → data 为 null
@@ -48,6 +48,13 @@ export const readerApi = {
   // 听书：合成一段文字的语音（mp3），后端按文本缓存
   tts: (bookId: string, text: string) =>
     http.post<Blob>(`/reader/${bookId}/tts`, { text }, { responseType: 'blob', timeout: 60000 }),
+
+  // 目录「只看章节」偏好（每用户 × 每书）
+  getPrefs: (bookId: string) =>
+    http.get<ApiResponse<ReaderBookPrefs>>(`/reader/${bookId}/prefs`),
+
+  savePrefs: (bookId: string, prefs: ReaderBookPrefs) =>
+    http.put<ApiResponse<ReaderBookPrefs>>(`/reader/${bookId}/prefs`, prefs),
 
   // TXT 目录 AI 整理：能否发起、最近的任务、上次被拒绝的时间
   getOrganize: (bookId: string) =>
