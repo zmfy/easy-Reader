@@ -4,7 +4,10 @@ import path from 'path';
 import { readTxtLines } from '../../../src/services/txt-organize/lines';
 import { Candidate } from '../../../src/services/txt-organize/candidates';
 import { Label } from '../../../src/services/txt-organize/judge';
-import { buildStructure, displayTitle, isStrictStrayNumber, verifyVerbatim, OrgStructure } from '../../../src/services/txt-organize/structure';
+import {
+  buildStructure, chineseNumeral, displayTitle, formatVolumeTitle, isStrictStrayNumber, verifyVerbatim, OrgStructure,
+} from '../../../src/services/txt-organize/structure';
+import type { PlanGroup } from '../../../src/services/txt-organize/volume-plan';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'txt-struct-'));
 let seq = 0;
@@ -333,11 +336,11 @@ describe('按标题前缀推断分部 / 分卷', () => {
     });
     expect(structure.sections.map(s => [s.level, s.title, s.groupOnly])).toEqual([
       [0, '第六百四十七章 旧章', false],
-      [0, '第五卷名震一方', true],
+      [0, '第五卷 名震一方', true],
       [1, '第六百四十八章至木灵婴', false],
       [1, '第六百四十九章 无前缀', false],
       [1, '第六百五十章 又带前缀', false],
-      [0, '第六卷通天灵宝', true],
+      [0, '第六卷 通天灵宝', true],
       [1, '第六百五十一章 新卷', false],
       [1, '第六百五十二章 无前缀二', false],
       // 乱入的旧卷前缀：不在该卷下，标题保留前缀
@@ -369,10 +372,10 @@ describe('按标题前缀推断分部 / 分卷', () => {
       6: chap(),
     });
     expect(structure.sections.map(s => [s.level, s.title, s.groupOnly])).toEqual([
-      [0, '第十卷魔界之战', true],
+      [0, '第十卷 魔界之战', true],
       [1, '第一千章 甲', false],
       [1, '第一千零一章 乙', false],
-      [0, '第十一卷真仙降世', true],
+      [0, '第十一卷 真仙降世', true],
       [1, '第一千零二章 丙', false],
     ]);
     expect(structure.dropLines.has(3)).toBe(true);
@@ -402,9 +405,9 @@ describe('按标题前缀推断分部 / 分卷', () => {
     });
     expect(structure.sections.map(s => [s.level, s.title, s.groupOnly])).toEqual([
       [0, '第一部', true],
-      [1, '第一卷《精绝古城》', true],
+      [1, '第一卷 精绝古城', true],
       [2, '第一章 牛心山', false],
-      [1, '第二卷《龙岭迷窟》', true],
+      [1, '第二卷 龙岭迷窟', true],
       [2, '第二章 盗洞', false],
       [0, '第二部', true],
       [1, '第一卷 黄皮子坟', true],
@@ -427,7 +430,7 @@ describe('按标题前缀推断分部 / 分卷', () => {
     const text = '第六卷通天灵宝第九百八十四章银瞳幻术\n正文\n';
     const { f, structure } = await prepare(text, { 0: { type: 'volume' } });
     expect(structure.sections.map(s => [s.level, s.title, s.groupOnly])).toEqual([
-      [0, '第六卷通天灵宝', true],
+      [0, '第六卷 通天灵宝', true],
       [1, '第九百八十四章银瞳幻术', false],
     ]);
     expect(await verifyVerbatim(f, structure, iter(await render(f, structure)))).toEqual({ ok: true });
@@ -436,7 +439,7 @@ describe('按标题前缀推断分部 / 分卷', () => {
   it('前缀允许空白和全角数字', async () => {
     const { structure } = await prepare('第 ２ 部 第３卷 风起 第１章 甲\n正文\n', { 0: chap() });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '第 ２ 部'], [1, '第３卷 风起'], [2, '第１章 甲'],
+      [0, '第 ２ 部'], [1, '第三卷 风起'], [2, '第１章 甲'],
     ]);
   });
 });
@@ -456,7 +459,7 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
       [0, '第一卷 甲', true],
       [1, '第一章 子', false],
       [1, '第二章 丑', false],
-      [0, '云南虫谷', true],
+      [0, '第二卷 云南虫谷', true],
       [1, '第三章 寅', false],
       [1, '第四章 卯', false],
     ]);
@@ -471,7 +474,7 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
     const text = '第一部第二卷《龙岭迷窟》\n《鬼吹灯之龙岭迷窟》 第一章 甲\n正文\n';
     const { structure } = await prepare(text, { 0: { type: 'volume' }, 1: vt('龙岭迷窟') });
     expect(structure.sections.filter(s => s.title.includes('龙岭')).length).toBe(1);
-    expect(structure.sections.map(s => s.title)).toEqual(['第一部', '第二卷《龙岭迷窟》', '第一章 甲']);
+    expect(structure.sections.map(s => s.title)).toEqual(['第一部', '第二卷 龙岭迷窟', '第一章 甲']);
     expect(structure.notes.some(n => n.startsWith('AI 指出'))).toBe(false);
   });
 
@@ -479,7 +482,7 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
     const text = '《云南虫谷》 第一章 甲\n正文\n《云南虫谷》 第二章 乙\n正文\n';
     const { structure } = await prepare(text, { 0: vt('云南虫谷'), 2: vt('云南虫谷') });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '云南虫谷'], [1, '第一章 甲'], [1, '第二章 乙'],
+      [0, '第一卷 云南虫谷'], [1, '第一章 甲'], [1, '第二章 乙'],
     ]);
     expect(structure.notes).toContain('AI 指出 1 处新分卷：云南虫谷');
   });
@@ -491,7 +494,7 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
     ].join('\n');
     const { f, structure } = await prepare(text, { 0: vt('巫峡棺山'), 2: chap() });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '巫峡棺山'], [1, '第四十四章 入峡'], [1, '第四十五章 奇遇'],
+      [0, '第一卷 巫峡棺山'], [1, '第四十四章 入峡'], [1, '第四十五章 奇遇'],
     ]);
     expect(structure.notes).toEqual(['AI 指出 1 处新分卷：巫峡棺山']);
     expect(await verifyVerbatim(f, structure, iter(await render(f, structure)))).toEqual({ ok: true });
@@ -500,21 +503,21 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
   it('命中前缀分支的行忽略其 volumeTitle', async () => {
     const text = '第五卷名震一方第六百四十八章 甲\n正文\n';
     const { structure } = await prepare(text, { 0: vt('名震一方') });
-    expect(structure.sections.map(s => [s.level, s.title])).toEqual([[0, '第五卷名震一方'], [1, '第六百四十八章 甲']]);
+    expect(structure.sections.map(s => [s.level, s.title])).toEqual([[0, '第五卷 名震一方'], [1, '第六百四十八章 甲']]);
     expect(structure.notes).toEqual(['从章节标题前缀推断出 1 个分卷']);
   });
 
   it('短卷名与长卷名视为同卷', async () => {
     const text = '第二卷《龙岭迷窟》\n龙岭 第一章 甲\n正文\n';
     const { structure } = await prepare(text, { 0: { type: 'volume' }, 1: vt('龙岭') });
-    expect(structure.sections.map(s => s.title)).toEqual(['第二卷《龙岭迷窟》', '龙岭 第一章 甲']);
+    expect(structure.sections.map(s => s.title)).toEqual(['第二卷 龙岭迷窟', '龙岭 第一章 甲']);
   });
 
   it('不同卷名不误合并', async () => {
     const text = '《云南虫谷》 第一章 甲\n正文\n《昆仑神宫》 第二章 乙\n正文\n';
     const { structure } = await prepare(text, { 0: vt('云南虫谷'), 2: vt('昆仑神宫') });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '云南虫谷'], [1, '第一章 甲'], [0, '昆仑神宫'], [1, '第二章 乙'],
+      [0, '第一卷 云南虫谷'], [1, '第一章 甲'], [0, '第二卷 昆仑神宫'], [1, '第二章 乙'],
     ]);
     expect(structure.notes).toContain('AI 指出 2 处新分卷：云南虫谷、昆仑神宫');
   });
@@ -523,7 +526,7 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
     const text = '《云南虫谷》 第一章 甲\n正文1\n第三卷 云南虫谷\n第二章 乙\n正文2\n';
     const { f, structure } = await prepare(text, { 0: vt('云南虫谷'), 2: { type: 'volume' }, 3: chap() });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '云南虫谷'], [1, '第一章 甲'], [1, '第二章 乙'],
+      [0, '第一卷 云南虫谷'], [1, '第一章 甲'], [1, '第二章 乙'],
     ]);
     expect(structure.dropLines.has(2)).toBe(true);
     expect(structure.notes).toContain('第 3 行是重复的分卷标题，已去掉：第三卷 云南虫谷');
@@ -544,7 +547,7 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
     const text = '第一卷 江湖 上\n第一章 甲\n正文1\n第二卷 江湖\n第二章 乙\n正文2\n';
     const { structure } = await prepare(text, { 0: { type: 'volume' }, 1: chap(), 3: { type: 'volume' }, 4: chap() });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '第一卷 江湖 上'], [1, '第一章 甲'], [0, '第二卷 江湖'], [1, '第二章 乙'],
+      [0, '第一卷 江湖上'], [1, '第一章 甲'], [0, '第二卷 江湖'], [1, '第二章 乙'],
     ]);
   });
 
@@ -575,14 +578,14 @@ describe('按 AI 指出的 volumeTitle 建卷、同名卷合并', () => {
     const text = '第三卷\n第一章 甲\n正文1\n《鬼吹灯之云南虫谷》 第二章 乙\n正文2\n';
     const { structure } = await prepare(text, { 0: { type: 'volume' }, 1: chap(), 3: vt('云南虫谷') });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '第三卷'], [1, '第一章 甲'], [0, '云南虫谷'], [1, '第二章 乙'],
+      [0, '第三卷'], [1, '第一章 甲'], [0, '第四卷 云南虫谷'], [1, '第二章 乙'],
     ]);
   });
 
   it('进入新部后同名卷名不再合并', async () => {
     const text = '《云南虫谷》 第一章 甲\n正文\n第二部\n《云南虫谷》 第二章 乙\n正文\n';
     const { structure } = await prepare(text, { 0: vt('云南虫谷'), 2: { type: 'part' }, 3: vt('云南虫谷') });
-    expect(structure.sections.map(s => s.title)).toEqual(['云南虫谷', '第一章 甲', '第二部', '云南虫谷', '第二章 乙']);
+    expect(structure.sections.map(s => s.title)).toEqual(['第一卷 云南虫谷', '第一章 甲', '第二部', '第一卷 云南虫谷', '第二章 乙']);
   });
 });
 
@@ -635,5 +638,144 @@ describe('卷前言归位', () => {
     const { structure } = await prepare(text, { 0: chap(), 2: { type: 'volume' }, 3: chap() });
     expect(structure.sections.map(s => s.title)).toEqual(['第二卷 甲 后记', '第三卷 乙', '第一章 子']);
     expect(structure.notes).toEqual([]);
+  });
+});
+
+describe('卷标题格式', () => {
+  it('chineseNumeral', () => {
+    expect([1, 10, 12, 20, 105].map(chineseNumeral)).toEqual(['一', '十', '十二', '二十', '一百零五']);
+    expect([110, 1010].map(chineseNumeral)).toEqual(['一百一十', '一千零一十']);
+  });
+
+  it('formatVolumeTitle：有卷名加空格，无卷名只有编号', () => {
+    expect(formatVolumeTitle(3, '云南虫谷')).toBe('第三卷 云南虫谷');
+    expect(formatVolumeTitle(2, '')).toBe('第二卷');
+  });
+});
+
+describe('按全书定卷结果分组', () => {
+  const vol = (startId: number, name = ''): PlanGroup => ({ type: 'volume', startId, name });
+  const part = (startId: number): PlanGroup => ({ type: 'part', startId, name: '' });
+  const rows = (s: OrgStructure) => s.sections.map(x => [x.level, x.title, x.groupOnly]);
+
+  it('plan creates numbered synthetic volumes：无卷行时按起点章补出编号卷', async () => {
+    const text = ['第一章 甲', '正文1', '第二章 乙', '正文2', '第三章 丙', '正文3', '第四章 丁', '正文4', '第五章 戊', '正文5', '第六章 己', '正文6', ''].join('\n');
+    const { f, candidates, labels, fileSize } = await prepare(text, { 0: chap(), 2: chap(), 4: chap(), 6: chap(), 8: chap(), 10: chap() });
+    const s = buildStructure(candidates, labels, fileSize, [vol(0), vol(2), vol(4)]);
+    expect(rows(s)).toEqual([
+      [0, '第一卷', true], [1, '第一章 甲', false], [1, '第二章 乙', false],
+      [0, '第二卷', true], [1, '第三章 丙', false], [1, '第四章 丁', false],
+      [0, '第三卷', true], [1, '第五章 戊', false], [1, '第六章 己', false],
+    ]);
+    // 合成卷：区间为空，落在第一章开头
+    expect(s.sections[3]).toMatchObject({ srcStart: s.sections[4].srcStart, srcEnd: s.sections[4].srcStart });
+    expect(await verifyVerbatim(f, s, iter(await render(f, s)))).toEqual({ ok: true });
+  });
+
+  it('unused volume line returns to body：不是起点的卷行回到正文，记 note，不改调用方的 labels', async () => {
+    const text = '第一章 甲\n正文1\n第一卷（完）\n第二章 乙\n正文2\n';
+    const { f, candidates, labels, fileSize } = await prepare(text, { 0: chap(), 2: { type: 'volume' }, 3: chap() });
+    const s = buildStructure(candidates, labels, fileSize, [vol(0), vol(2)]);
+    expect(rows(s)).toEqual([
+      [0, '第一卷', true], [1, '第一章 甲', false], [0, '第二卷', true], [1, '第二章 乙', false],
+    ]);
+    expect(s.dropLines.has(2)).toBe(false);
+    expect(s.notes).toContain('第 3 行不作为分卷标题，已保留为正文：第一卷（完）');
+    expect(labels[1].type).toBe('volume');
+    const chapters = await render(f, s);
+    expect(chapters[1]).toBe('正文1\n第一卷（完）');
+    expect(await verifyVerbatim(f, s, iter(chapters))).toEqual({ ok: true });
+  });
+
+  it('numbering restarts per part：卷号在部内重新数，合并行推断出「第一部」', async () => {
+    const text = [
+      '第一部第一卷《精绝古城》', '第一章 牛心山', '正文A',
+      '第一部第二卷《龙岭迷窟》', '第二章 盗洞', '正文B',
+      '第二部', '第一卷 黄皮子坟', '第三章 林场', '正文C',
+      '《鬼吹灯之南海归墟》 第四章 出海', '正文D', '',
+    ].join('\n');
+    const { f, candidates, labels, fileSize } = await prepare(text, {
+      0: { type: 'volume' }, 1: chap(), 3: { type: 'volume' }, 4: chap(),
+      6: { type: 'part' }, 7: { type: 'volume' }, 8: chap(), 10: chap(),
+    });
+    const s = buildStructure(candidates, labels, fileSize, [
+      part(0), vol(0, '精绝古城'), vol(2, '龙岭迷窟'), part(4), vol(5, '黄皮子坟'), vol(7, '南海归墟'),
+    ]);
+    expect(rows(s)).toEqual([
+      [0, '第一部', true],
+      [1, '第一卷 精绝古城', true],
+      [2, '第一章 牛心山', false],
+      [1, '第二卷 龙岭迷窟', true],
+      [2, '第二章 盗洞', false],
+      [0, '第二部', true],
+      [1, '第一卷 黄皮子坟', true],
+      [2, '第三章 林场', false],
+      [1, '第二卷 南海归墟', true],
+      [2, '第四章 出海', false],
+    ]);
+    expect(s.sections[0]).toMatchObject({ srcStart: 0, srcEnd: 0 });
+    expect(await verifyVerbatim(f, s, iter(await render(f, s)))).toEqual({ ok: true });
+  });
+
+  it('chapter-start volume with name：起点为章节行的第三卷，章去掉书名前缀', async () => {
+    const text = [
+      '第一部', '第一卷 精绝古城', '第一章 甲', '正文1', '第二卷 龙岭迷窟', '第二章 乙', '正文2',
+      '《鬼吹灯之云南虫谷》 第一百章 人皮地图', '正文3', '',
+    ].join('\n');
+    const { f, candidates, labels, fileSize } = await prepare(text, {
+      0: { type: 'part' }, 1: { type: 'volume' }, 2: chap(), 4: { type: 'volume' }, 5: chap(), 7: chap(),
+    });
+    const s = buildStructure(candidates, labels, fileSize, [part(0), vol(1, '精绝古城'), vol(3, '龙岭迷窟'), vol(5, '云南虫谷')]);
+    expect(rows(s).slice(-2)).toEqual([[1, '第三卷 云南虫谷', true], [2, '第一百章 人皮地图', false]]);
+    expect(s.sections[5].srcStart).toBe(s.sections[6].srcStart);
+    expect(await verifyVerbatim(f, s, iter(await render(f, s)))).toEqual({ ok: true });
+  });
+
+  it('noise marker start without chapter number becomes heading：noise「第三卷」作起点 → 卷标题行', async () => {
+    const text = '第一章 甲\n正文1\n第三卷\n第二章 乙\n正文2\n';
+    const { f, candidates, labels, fileSize } = await prepare(text, {
+      0: chap(), 2: { type: 'noise', noiseKind: 'text' }, 3: chap(),
+    });
+    const s = buildStructure(candidates, labels, fileSize, [vol(0), vol(1)]);
+    expect(rows(s)).toEqual([
+      [0, '第一卷', true], [1, '第一章 甲', false], [0, '第二卷', true], [1, '第二章 乙', false],
+    ]);
+    expect(s.dropLines.has(2)).toBe(true);
+    expect(s.sections[2].srcStart).toBe(Buffer.byteLength('第一章 甲\n正文1\n'));
+    expect(await verifyVerbatim(f, s, iter(await render(f, s)))).toEqual({ ok: true });
+  });
+
+  it('起点为 noise 但带章号 → 改按章节行处理', async () => {
+    const text = '第一章 甲\n正文1\n《鬼吹灯之云南虫谷》 第二章 乙\n正文2\n';
+    const { f, candidates, labels, fileSize } = await prepare(text, { 0: chap(), 2: { type: 'noise', noiseKind: 'text' } });
+    const s = buildStructure(candidates, labels, fileSize, [vol(0), vol(1, '云南虫谷')]);
+    expect(rows(s)).toEqual([
+      [0, '第一卷', true], [1, '第一章 甲', false], [0, '第二卷 云南虫谷', true], [1, '第二章 乙', false],
+    ]);
+    expect(s.dropLines.has(2)).toBe(true);
+    expect(await verifyVerbatim(f, s, iter(await render(f, s)))).toEqual({ ok: true });
+  });
+
+  it('卷前言：起点为独立卷标题行时，前一行同卷号的前言章放到卷下', async () => {
+    const text = [
+      '第一章 甲', '正文0', '第三卷 怒晴湘西 前言', '前言正文', '第三卷 怒晴湘西', '', '第二章 琉璃厂', '正文1', '',
+    ].join('\n');
+    const { candidates, labels, fileSize } = await prepare(text, { 0: chap(), 2: chap(), 4: { type: 'volume' }, 6: chap() });
+    const s = buildStructure(candidates, labels, fileSize, [vol(0), vol(2, '怒晴湘西')]);
+    expect(rows(s)).toEqual([
+      [0, '第一卷', true], [1, '第一章 甲', false],
+      [0, '第二卷 怒晴湘西', true], [1, '第三卷 怒晴湘西 前言', false], [1, '第二章 琉璃厂', false],
+    ]);
+  });
+
+  it('empty plan keeps flat structure：空 plan 与不传 plan 一致', async () => {
+    const { candidates, labels, fileSize, structure } = await prepare('第一章 甲\n正文\n第二章 乙\n正文\n', { 0: chap(), 2: chap() });
+    expect(buildStructure(candidates, labels, fileSize, []).sections).toEqual(structure.sections);
+  });
+
+  it('fallback unifies titles：无 plan 时统一卷标题样式', async () => {
+    const text = '第一卷《精绝古城》\n第一章 甲\n正文\n《鬼吹灯之云南虫谷》 第二章 乙\n正文\n';
+    const { structure } = await prepare(text, { 0: { type: 'volume' }, 1: chap(), 3: { type: 'chapter', volumeTitle: '云南虫谷' } });
+    expect(structure.sections.map(s => s.title)).toEqual(['第一卷 精绝古城', '第一章 甲', '第二卷 云南虫谷', '第二章 乙']);
   });
 });
