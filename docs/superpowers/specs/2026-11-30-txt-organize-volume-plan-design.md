@@ -118,7 +118,7 @@
 - **接口**（reader 路由，`authMiddleware`，书必须是该用户可读的书，沿用现有读书接口的权限判断）：
   - `GET /api/reader/:bookId/prefs` → `{ tocChaptersOnly: boolean }`（无记录 false）
   - `PUT /api/reader/:bookId/prefs` body `{ tocChaptersOnly: boolean }`
-- **前端**：`Reader.vue` 目录抽屉 `toc-sub` 行，仅当 `tocTree.hasNesting` 时显示切换按钮「按卷 / 只看章节」（Tabler 图标，样式同「倒序」按钮）。开启时目录不显示分组行（`row.index < 0`，即没有正文的部 / 卷，整理版的卷都是这种），其余条目（含有正文的卷、普通 EPUB 的上级目录项）全部平铺、不缩进，仍可点击跳转——纯前端实现，后端章节列表不加类型标记（设计者决定）；当前章高亮、倒序照常。进入阅读页时随书加载该设置；切换即保存（失败提示、界面回滚）。接口走 `frontend/src/api/reader.ts`。
+- **前端**：`Reader.vue` 目录抽屉 `toc-sub` 行，仅当 `tocTree.hasNesting` 时显示切换按钮「按卷 / 只看章节」（Tabler 图标，样式同「倒序」按钮）。开启时目录不显示分组行（`row.index < 0`）和**所有有下级的条目**（部 / 卷），其余章节平铺、不缩进——纯前端实现，后端章节列表不加类型标记。（实施期决定：真机检查发现整理版 EPUB 的卷是只有标题的独立页面（index ≥ 0、有下级），只隐藏 index<0 时卷行仍在；改为隐藏有下级的条目。代价：普通 EPUB 中带正文的上级目录项在「只看章节」时也不出现在目录里，仍可翻页读到。）当前章高亮、倒序照常。进入阅读页时随书加载该设置；切换即保存（失败提示、界面回滚）。接口走 `frontend/src/api/reader.ts`。
 - 适用于所有有层级目录的书（不只整理版）。
 
 ## 5. 测试与验证
