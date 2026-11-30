@@ -41,6 +41,23 @@ export interface Book {
   content_mismatch?: string | null
   /** 整理版的原文件在整理之后变过（仅整理版详情返回） */
   organized_stale?: boolean
+  /** 整理版指向的原书 id（仅整理版有值） */
+  organized_from?: string | null
+}
+
+/** 整理版能否恢复原书 */
+export interface RestoreStatus {
+  available: boolean
+  reason?: string
+  originalId?: string
+  originalTitle?: string
+}
+
+/** 恢复原书后迁回的数据量 */
+export interface RestoreSummary {
+  originalId: string
+  migrated: { progress: number; bookmarks: number; shelf: number; history: number; prefs: number }
+  warnings: string[]
 }
 
 /** 阅读历史一项：最近打开的在前，附阅读进度 */
