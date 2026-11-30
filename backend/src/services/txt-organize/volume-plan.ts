@@ -4,7 +4,7 @@ import { extractJsonObject } from '../../ai/json-extract';
 import { Candidate } from './candidates';
 import { chatWithRetry, Label } from './judge';
 import { buildOutline, chapterPrefix, isMarkerLine, Outline } from './outline';
-import { headingParts, trimTitleEdge } from './structure';
+import { headingParts, NUM_CHARS, trimTitleEdge } from './structure';
 
 export interface PlanGroup { type: 'part' | 'volume'; startId: number; name: string }
 
@@ -12,7 +12,7 @@ export const VOLUME_PLAN_INSTRUCTIONS = `你是中文网络小说 TXT 的目录�
 
 判断要点：
 1. 卷可能由独立的卷标题行开始，也可能由章名里的书名前缀变化开始（如「鬼吹灯之精绝古城 第一章」换成「鬼吹灯之龙岭迷窟 第一章」），也可能只在前一卷末尾写了「第X卷（完）」。
-2. 卷末标记（如「第一卷（完）」）不是新卷的开始，新卷从它之后的第一章开始。
+2. 卷末标记（如「第一卷（完）」「本卷终章」「这一卷的最后一章了」）不是新卷的开始，新卷从它之后的第一章开始。卷末标记必须明确说某一卷结束了；只是提到「卷」「部」字的作者附言或正文（如「这一卷的主线和结局早就想好了」「找一部好的剑经」）不是卷末标记，不能据此分卷。
 3. 作者写错的卷号（重复、跳号、笔误）以前后文为准，不要照搬。
 4. 正文里出现的书名、说明文字不是卷。
 5. 卷名原样摘自原文，不含「第X卷」之类的编号、书名号、「前言」等字样；原文没有卷名就留空字符串。不要自己编号，编号由程序加。
@@ -98,9 +98,23 @@ export function validatePlan(
   return { groups: dropBaselessVolumes(groups, candidates, labels), knownVolumes: obj.knownVolumes };
 }
 
+/** 提到某一卷 / 部：第N卷、本卷、这一卷、此卷、该卷、上一卷（部同） */
+const VOLUME_REF = `(?:第\\s*${NUM_CHARS}\\s*|本|这一|此|该|上一)[卷部]`;
+/** 卷末标记：提到某一卷后 8 字以内说它完 / 终 / 结束 / 最后一章，如「第二卷《山水郎》结束」「本卷终章」「这一卷的最后一章了」 */
+const VOLUME_END_RE = new RegExp(`${VOLUME_REF}[^。！？!?]{0,8}?(?:完|终|结束|最后一章)`);
+/** 独立的卷 / 部标题行：短行、以「第N卷 / 第N部」开头 */
+const VOLUME_HEADING_RE = new RegExp(`^[（(【\\[]?第\\s*${NUM_CHARS}\\s*[卷部]`);
+const VOLUME_HEADING_MAX = 30;
+
+/** 能作为无名卷界依据的行：卷末标记或独立卷标题行。只是提到「卷」「部」字的附言、正文不算 */
+export function isVolumeEvidence(text: string): boolean {
+  const t = text.trim();
+  return VOLUME_END_RE.test(t) || (t.length <= VOLUME_HEADING_MAX && VOLUME_HEADING_RE.test(t));
+}
+
 /**
- * 去掉原文无依据的无名卷：卷名为空、起点是章节行，且与前一章节行章名前缀相同、两者之间没有含「卷 / 部」的标记行
- * （卷末标记等）。这样的卷是 AI 凭空猜的分界，不建
+ * 去掉原文无依据的无名卷：卷名为空、起点是章节行，且与前一章节行章名前缀相同、两者之间没有卷末标记 / 卷标题行
+ * （isVolumeEvidence）。这样的卷是 AI 凭空猜的分界或看错了附言，不建
  */
 export function dropBaselessVolumes(groups: PlanGroup[], candidates: Candidate[], labels: Label[]): PlanGroup[] {
   const isChapter = (id: number) => labels[id]?.type === 'chapter';
@@ -109,7 +123,7 @@ export function dropBaselessVolumes(groups: PlanGroup[], candidates: Candidate[]
     let prev = -1;
     for (let i = g.startId - 1; i >= 0; i--) if (isChapter(i)) { prev = i; break; }
     if (prev < 0) return true;
-    for (let i = prev + 1; i < g.startId; i++) if (isMarkerLine(candidates[i].text)) return true;
+    for (let i = prev + 1; i < g.startId; i++) if (isVolumeEvidence(candidates[i].text)) return true;
     const a = chapterPrefix(candidates[prev].text);
     const b = chapterPrefix(candidates[g.startId].text);
     return a === null || b === null || a !== b;

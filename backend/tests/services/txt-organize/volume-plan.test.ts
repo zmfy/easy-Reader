@@ -484,3 +484,30 @@ describe('number-only mode needs an anchor', () => {
     expect((r as { error: string }).error).toContain('没有可核对的卷界');
   });
 });
+
+describe('dropBaselessVolumes evidence lines (剑来 real lines)', () => {
+  const run = (between: string, type: LabelType = 'noise') => {
+    const { candidates, labels } = build([['第一卷 甲', 'volume'], ['第1章 a', 'chapter'], [between, type], ['第2章 b', 'chapter']]);
+    return dropBaselessVolumes([{ type: 'volume', startId: 0, name: '甲' }, { type: 'volume', startId: 3, name: '' }], candidates, labels).length;
+  };
+
+  it.each([
+    '第二卷《山水郎》结束。',
+    '（这一卷的最后一章了，一万两千字。大家可以猜一下第六卷的卷名。）',
+    '（本卷终章。）',
+    '第一卷（完）',
+    '（第三卷完）',
+    '(第四卷完)',
+    '第三卷',
+  ])('keeps volume after real evidence: %s', (line) => {
+    expect(run(line)).toBe(2);
+  });
+
+  it.each([
+    '（就像莲花小人儿的结局一样，这一卷《小夫子》的主线和结局，都是从第一卷开始，就已经想好了的。）',
+    '《剑仙图》的初版，是一位画家祖师爷在剑气长城观战后的大手笔，之后被摹刻无数。',
+    '第二天练拳，陈平安在练拳之前，随口问了一句练剑需不需要找一部好的剑经。',
+  ])('drops volume after a line that merely mentions 卷/部: %s', (line) => {
+    expect(run(line)).toBe(1);
+  });
+});
