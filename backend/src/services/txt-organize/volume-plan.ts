@@ -153,30 +153,36 @@ export async function planVolumes(
   return { plan: null, notes: [`全书定卷未采用：${reason}`] };
 }
 
-export interface KnownVolume { name: string; startChapterNo: number; startChapterTitle: string }
+export interface KnownVolume { name: string; startChapterNo: number; startChapterTitle?: string }
 
 /** 章名 / 卷名比较用：去掉标点、符号和空白 */
 const titleKey = (s: string) => s.replace(/[\p{P}\p{S}\s]/gu, '');
 
 /**
- * 核对 AI 凭对本书的了解给出的分卷表：每卷按「起始章号 + 起始章名」在原文里定位（从上一卷起点之后向后找），
- * 章名须与原文一致；原文已有、有卷名的卷（groups 中的卷）必须在表里从同一章开始且卷名一致。
- * 任何一卷对不上整张表作废。与原文已有卷对应的卷，起点沿用原文的卷标题行
+ * 核对 AI 给出的分卷表（凭记忆或联网查到）：每卷按起始章号在原文里定位（从上一卷起点之后向后找）；
+ * requireTitle（默认）时还须给出起始章名且与原文一致，否则取该章号的第一个章节行。
+ * 原文的每个卷界（groups 中的所有卷）都必须在表里从同一章开始，有卷名的还要卷名一致。
+ * 任何一卷对不上整张表作废。与原文卷界对应的卷，起点沿用原文的起点行（如卷标题行）
  */
 export function validateKnownVolumes(
   raw: unknown, groups: PlanGroup[], candidates: Candidate[], labels: Label[],
+  opts: { requireTitle?: boolean } = {},
 ): { volumes: PlanGroup[] } | { error: string } {
-  if (!Array.isArray(raw)) return { error: 'knownVolumes 不是数组' };
-  if (raw.length < 2) return { error: 'knownVolumes 少于 2 卷' };
+  const requireTitle = opts.requireTitle !== false;
+  if (!Array.isArray(raw)) return { error: '分卷表不是数组' };
+  if (raw.length < 2) return { error: '分卷表少于 2 卷' };
   const isChapter = (id: number) => labels[id]?.type === 'chapter';
   const known: KnownVolume[] = [];
   for (const item of raw as Record<string, unknown>[]) {
     if (!item || typeof item !== 'object' || typeof item.name !== 'string' || !titleKey(item.name)
       || typeof item.startChapterNo !== 'number' || !Number.isInteger(item.startChapterNo)
-      || typeof item.startChapterTitle !== 'string' || !titleKey(item.startChapterTitle)) {
-      return { error: 'knownVolumes 中有字段缺失或类型不对的项' };
+      || (requireTitle && (typeof item.startChapterTitle !== 'string' || !titleKey(item.startChapterTitle)))) {
+      return { error: '分卷表中有字段缺失或类型不对的项' };
     }
-    known.push({ name: item.name.trim(), startChapterNo: item.startChapterNo, startChapterTitle: item.startChapterTitle });
+    known.push({
+      name: item.name.trim(), startChapterNo: item.startChapterNo,
+      startChapterTitle: requireTitle ? item.startChapterTitle as string : undefined,
+    });
   }
 
   // 逐卷定位
@@ -184,7 +190,7 @@ export function validateKnownVolumes(
   let from = 0;
   for (const [k, v] of known.entries()) {
     const label = `第${k + 1}卷《${v.name}》`;
-    const want = titleKey(v.startChapterTitle);
+    const want = v.startChapterTitle === undefined ? null : titleKey(v.startChapterTitle);
     let firstSameNo = -1;
     let hit = -1;
     for (let i = from; i < candidates.length; i++) {
@@ -192,7 +198,7 @@ export function validateKnownVolumes(
       const hp = headingParts(candidates[i].text);
       if (hp.num !== v.startChapterNo) continue;
       if (firstSameNo < 0) firstSameNo = i;
-      if (titleKey(hp.name) === want) { hit = i; break; }
+      if (want === null || titleKey(hp.name) === want) { hit = i; break; }
     }
     if (hit < 0) {
       if (firstSameNo < 0) return { error: `${label}：原文找不到第 ${v.startChapterNo} 章` };
@@ -202,17 +208,19 @@ export function validateKnownVolumes(
     from = hit + 1;
   }
 
-  // 对照原文已有的卷
+  // 对照原文的卷界
   const volumes: PlanGroup[] = known.map((v, k) => ({ type: 'volume', startId: located[k], name: v.name }));
   for (const g of groups) {
-    if (g.type !== 'volume' || !g.name) continue;
+    if (g.type !== 'volume') continue;
     let first = g.startId;
     while (first < candidates.length && !isChapter(first)) first++;
     const k = located.indexOf(first);
+    const what = g.name ? `原文的《${g.name}》` : '原文的一个卷界';
+    if (k < 0) return { error: `${what}从「${candidates[first]?.text ?? ''}」开始，表里没有从这一章开始的卷` };
     const a = titleKey(g.name);
-    const b = k < 0 ? '' : titleKey(known[k].name);
-    if (k < 0 || !(a.includes(b) || b.includes(a))) {
-      return { error: `原文的《${g.name}》从「${candidates[first]?.text ?? ''}」开始，AI 的表里没有对应的卷` };
+    const b = titleKey(known[k].name);
+    if (a && !(a.includes(b) || b.includes(a))) {
+      return { error: `${what}从「${candidates[first]?.text ?? ''}」开始，表里这一卷叫《${known[k].name}》，卷名不一致` };
     }
     volumes[k].startId = g.startId;
   }

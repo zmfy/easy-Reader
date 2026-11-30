@@ -337,3 +337,40 @@ describe('planVolumes knownVolumes', () => {
     expect(r.notes.join('\n')).not.toContain('AI 提供的本书分卷');
   });
 });
+
+describe('validateKnownVolumes anchors and number-only mode', () => {
+  // 0 卷 甲 / 1-2 章 / 3 卷末附言 / 4-7 章（第3-6章）/ 8 番外第1章
+  const book = () => build([
+    ['第一卷 甲', 'volume'], ['第1章 a', 'chapter'], ['第2章 b', 'chapter'], ['（本卷终章。）', 'noise'],
+    ['第3章 c', 'chapter'], ['第4章 d', 'chapter'], ['第5章 e', 'chapter'], ['第6章 f', 'chapter'], ['第1章 番外一', 'chapter'],
+  ]);
+  const groups = [{ type: 'volume' as const, startId: 0, name: '甲' }, { type: 'volume' as const, startId: 4, name: '' }];
+  const run = (raw: unknown, requireTitle: boolean) => { const { candidates, labels } = book(); return validateKnownVolumes(raw, groups, candidates, labels, { requireTitle }); };
+
+  it('anchors include unnamed evidence volumes', () => {
+    const raw = [{ name: '甲', startChapterNo: 1, startChapterTitle: 'a' }, { name: '丙', startChapterNo: 5, startChapterTitle: 'e' }];
+    expect(run(raw, true)).toHaveProperty('error');
+  });
+
+  it('number-only mode accepts without titles', () => {
+    const raw = [{ name: '甲', startChapterNo: 1 }, { name: '乙', startChapterNo: 3 }, { name: '丙', startChapterNo: 5 }, { name: '番外', startChapterNo: 1 }];
+    expect(run(raw, false)).toEqual({ volumes: [
+      { type: 'volume', startId: 0, name: '甲' }, { type: 'volume', startId: 4, name: '乙' },
+      { type: 'volume', startId: 6, name: '丙' }, { type: 'volume', startId: 8, name: '番外' },
+    ] });
+  });
+
+  it('number-only mode rejects off-by-one', () => {
+    const raw = [{ name: '甲', startChapterNo: 1 }, { name: '乙', startChapterNo: 4 }, { name: '丙', startChapterNo: 5 }];
+    expect(run(raw, false)).toHaveProperty('error');
+  });
+
+  it('number-only mode rejects missing number', () => {
+    const raw = [{ name: '甲', startChapterNo: 1 }, { name: '乙', startChapterNo: 3 }, { name: '丙', startChapterNo: 99 }];
+    expect((run(raw, false) as { error: string }).error).toContain('找不到');
+  });
+
+  it('title mode still requires titles', () => {
+    expect(run([{ name: '甲', startChapterNo: 1 }, { name: '乙', startChapterNo: 3 }], true)).toHaveProperty('error');
+  });
+});
