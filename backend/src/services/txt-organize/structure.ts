@@ -62,7 +62,7 @@ export function isDuplicateOf(dupText: string, headingText: string): boolean {
   return namesMatch(d.name, h.name);
 }
 
-const NUM_CHARS = '[零〇一二两三四五六七八九十百千万\\d０-９]+';
+export const NUM_CHARS = '[零〇一二两三四五六七八九十百千万\\d０-９]+';
 /** 行首「第X部」（「第一部分」不算） */
 const PART_PREFIX_RE = new RegExp(`^第\\s*(${NUM_CHARS})\\s*部(?!分)`);
 /** 行首（可带「第X部」）「第Y卷<卷名>」，后面紧跟「第Z章/节/回/集」 */
