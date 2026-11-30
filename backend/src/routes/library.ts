@@ -40,6 +40,7 @@ import { applyCategories, listLegacyCategoryBooks, markCategoriesReviewed, sugge
 import {
   acceptContentMismatch, applySuggestion, countSuggestions, dismissContentMismatch, dismissSuggestions, listSuggestions, listSuggestionBatches,
 } from '../services/ai-suggestions';
+import { getRestoreStatus, restoreOriginal, RestoreError } from '../services/txt-organize/restore';
 
 const router = Router();
 
@@ -458,6 +459,35 @@ router.get('/:id', authMiddleware, (req: Request, res: Response) => {
   const result: Record<string, unknown> = { ...withDisplayTitle(hideFilePathForNonAdmin(req, book)) };
   if (book.organized_from) result.organized_stale = isOrganizedStale(db, book);
   successResponse(res, result);
+});
+
+// GET /api/library/:id/restore-original — 整理版能否恢复成原书（管理员）
+router.get('/:id/restore-original', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const db = getDb();
+  if (!db.prepare('SELECT 1 FROM books WHERE id = ?').get(req.params.id)) {
+    errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书籍不存在');
+    return;
+  }
+  successResponse(res, getRestoreStatus(db, req.params.id));
+});
+
+// POST /api/library/:id/restore-original — 整理版恢复成原书（管理员）
+router.post('/:id/restore-original', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {
+  const db = getDb();
+  if (!db.prepare('SELECT 1 FROM books WHERE id = ?').get(req.params.id)) {
+    errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书籍不存在');
+    return;
+  }
+  try {
+    successResponse(res, await restoreOriginal(db, req.params.id, req.user!.userId), '已恢复原书');
+  } catch (err) {
+    if (err instanceof RestoreError) {
+      errorResponse(res, 409, 'BUSINESS_CONFLICT', err.message);
+      return;
+    }
+    console.error('[library] restore-original failed:', err);
+    errorResponse(res, 500, 'INTERNAL_ERROR', (err as Error).message);
+  }
 });
 
 const updateBookSchema = z.object({

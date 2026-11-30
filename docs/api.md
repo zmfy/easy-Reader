@@ -297,6 +297,30 @@
 |---|---|
 | `organized_stale` | 原文件在整理之后被修改过（大小或修改时间变了）时为 `true`，整理版可能过时 |
 
+#### GET /api/v1/library/:id/restore-original
+
+仅管理员。整理版能否恢复成原书。书不存在返回 404；不是整理版也返回 200，`available` 为 `false`。
+
+```json
+{ "available": true, "originalId": "…", "originalTitle": "青牛记" }
+```
+
+不可恢复时 `available` 为 `false`，`reason` 说明原因（不是整理版、审核中、原书记录或文件已不存在等）；原书还在时仍带 `originalId` / `originalTitle`。
+
+#### POST /api/v1/library/:id/restore-original
+
+仅管理员。把整理版恢复成原书：原书改回正常，整理版的阅读进度、书签、书架、阅读历史、「只看章节」设置迁回原书（位置换算回原文），整理版记录、EPUB 文件和封面副本删除，整理任务记为 `restored`（之后可重新整理）。返回消息「已恢复原书」：
+
+```json
+{
+  "originalId": "…",
+  "migrated": { "progress": 3, "bookmarks": 1, "shelf": 2, "history": 2, "prefs": 0 },
+  "warnings": []
+}
+```
+
+`warnings` 为提交后删文件失败等不影响结果的提示。不可恢复或状态已变化返回 409 `BUSINESS_CONFLICT`（`message` 为原因），书不存在返回 404，非管理员 403。
+
 ### GET /api/v1/library/series
 
 所有系列（同一部作品分成多个文件，如上下册）：`[{ id, name, summary, cover_url, member_count, … }]`。
