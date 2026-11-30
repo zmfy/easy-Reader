@@ -295,4 +295,63 @@ describe('PositionMapper', () => {
     // 换算章里也没有：保留原偏移
     expect(await gone.mapTextRange(3, 7, '不存在')).toEqual({ chapterIndex: gone.mapChapter(3), start: 7, end: 10, located: false });
   });
+
+  it('mapTextRangeBack：整理版划线 → 原书回到正向换算前的章节和偏移', async () => {
+    const { f, id, db } = await setup(TEXT, LABELS);
+    const m = await PositionMapper.create(f, id, db);
+    // 原第三章、原第二章里另一套编号的「第七章」那半（整理版并进第二章）、原第 0 章里的第一章正文
+    for (const [c, text] of [[3, 'c4'], [3, 'c3\nc4'], [3, '4'], [2, 'b3'], [1, 'b2'], [0, 'a2']] as Array<[number, string]>) {
+      const start = (await originalText(f, c)).indexOf(text);
+      expect(start).toBeGreaterThan(0);
+      const fwd = await m.mapTextRange(c, start, text);
+      expect(fwd.located).toBe(true);
+      expect(await m.mapTextRangeBack(fwd.chapterIndex, fwd.start, text))
+        .toEqual({ chapterIndex: c, start, end: start + text.length, located: true });
+    }
+  });
+
+  it('mapTextRangeBack：整理版两章来自原书同一章 → 都回到该章', async () => {
+    const text = ['第一章 开端', 'a1', 'a2', '天崩地裂', 'd1', 'd2', '第二章 结局', 'e1'].join('\n');
+    const { f, id, db, chapterMap } = await setup(text, { 0: chap(), 3: chap(), 6: chap() }, 2);
+    expect(chapterMap).toHaveLength(3);
+    const m = await PositionMapper.create(f, id, db);
+    const orig = await originalText(f, 0);
+    const d2 = (await organizedText(db, id, 1)).indexOf('d2');
+    expect(await m.mapTextRangeBack(1, d2, 'd2')).toEqual({ chapterIndex: 0, start: orig.indexOf('d2'), end: orig.indexOf('d2') + 2, located: true });
+    const a2 = (await organizedText(db, id, 0)).indexOf('a2');
+    expect(await m.mapTextRangeBack(0, a2, 'a2')).toEqual({ chapterIndex: 0, start: orig.indexOf('a2'), end: orig.indexOf('a2') + 2, located: true });
+  });
+
+  it('mapTextRangeBack：多处相同短文本取离换算位置最近的一处', async () => {
+    const text = ['书名：某书', '', '第一章 开端', '他说', 'x1', '他说', 'x2', '他说', '第二章 尾声', 'y1'].join('\n');
+    const { f, id, db } = await setup(text, { 2: chap(), 8: chap() }, 2);
+    const m = await PositionMapper.create(f, id, db);
+    const orig = await originalText(f, 0);
+    const org = await organizedText(db, id, 1);
+    expect(nthOf(orig, 1) - nthOf(org, 1)).not.toBe(0);
+    for (const n of [0, 1, 2]) {
+      expect(await m.mapTextRangeBack(1, nthOf(org, n), '他说')).toEqual({ chapterIndex: 0, start: nthOf(orig, n), end: nthOf(orig, n) + 2, located: true });
+    }
+  });
+
+  it('mapTextRangeBack：原书里找不到 → located=false，章节为换算章、长度不变', async () => {
+    const { f, id, db } = await setup(TEXT, LABELS);
+    const m = await PositionMapper.create(f, id, db);
+    const start = (await organizedText(db, id, 3)).indexOf('c2');
+    const r = await m.mapTextRangeBack(3, start, '不存在的话');
+    expect(r.chapterIndex).toBe(3);
+    expect(r.located).toBe(false);
+    expect(r.end - r.start).toBe('不存在的话'.length);
+  });
+
+  it('mapTextRangeBack：forceProportional 时在 mapChapterBack 的章里找，不抛错', async () => {
+    const { f, id, db } = await setup(TEXT, LABELS);
+    const start = (await organizedText(db, id, 3)).indexOf('c5');
+    const m = await PositionMapper.create(f, id, db, { forceProportional: true });
+    const r = await m.mapTextRangeBack(3, start, 'c5');
+    expect(r).toMatchObject({ chapterIndex: m.mapChapterBack(3), located: true });
+    expect((await originalText(f, r.chapterIndex)).slice(r.start, r.end)).toBe('c5');
+    // 换算章里也没有：保留原偏移
+    expect(await m.mapTextRangeBack(3, 7, '不存在')).toEqual({ chapterIndex: m.mapChapterBack(3), start: 7, end: 10, located: false });
+  });
 });

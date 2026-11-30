@@ -100,7 +100,7 @@ describe('restore-original routes', () => {
     const body = await res.json();
     expect(body.message).toBe('已恢复原书');
     expect(body.data.originalId).toBe('orig1');
-    expect(body.data.migrated).toEqual({ progress: 0, bookmarks: 0, shelf: 0, history: 0, prefs: 0 });
+    expect(body.data.migrated).toEqual({ progress: 0, bookmarks: 0, shelf: 0, history: 0, prefs: 0, highlights: 0, mind_nodes: 0 });
     expect((db.prepare("SELECT status FROM books WHERE id = 'orig1'").get() as { status: string }).status).toBe('normal');
     expect(db.prepare("SELECT 1 FROM books WHERE id = 'org1'").get()).toBeUndefined();
   });

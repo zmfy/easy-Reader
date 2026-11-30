@@ -328,7 +328,7 @@ async function handleRestore() {
   const st = restoreStatus.value
   try {
     await ElMessageBox.confirm(
-      `恢复原书《${st.originalTitle}》？\n\n整理版将被删除，读者的阅读进度、书签、书架和阅读历史迁回原书，原文件不变。`,
+      `恢复原书《${st.originalTitle}》？\n\n整理版将被删除，读者的阅读进度、书签、书架、阅读历史、划线批注和导图节点迁回原书，原文件不变。`,
       '恢复原书',
       { type: 'warning', confirmButtonText: '恢复原书', cancelButtonText: '取消' },
     )
@@ -339,8 +339,8 @@ async function handleRestore() {
     const r = resp.data.data
     if (!r) return
     const m = r.migrated
-    ElMessage.success(`已恢复原书：迁回进度 ${m.progress} 条、书签 ${m.bookmarks} 条、书架 ${m.shelf} 条、阅读历史 ${m.history} 条${m.prefs > 0 ? `、只看章节设置 ${m.prefs} 条` : ''}`)
-    if (r.warnings?.length) ElMessage.warning('整理版文件清理时有问题：' + r.warnings.join('；'))
+    ElMessage.success(`已恢复原书：迁回进度 ${m.progress} 条、书签 ${m.bookmarks} 条、书架 ${m.shelf} 条、阅读历史 ${m.history} 条${m.prefs > 0 ? `、只看章节设置 ${m.prefs} 条` : ''}${m.highlights > 0 ? `、划线 ${m.highlights} 条` : ''}${m.mind_nodes > 0 ? `、导图节点 ${m.mind_nodes} 个` : ''}`)
+    if (r.warnings?.length) ElMessage.warning('恢复原书时有问题：' + r.warnings.join('；'))
     router.replace('/book/' + r.originalId)
   } catch (err) {
     ElMessage.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || '恢复原书失败')

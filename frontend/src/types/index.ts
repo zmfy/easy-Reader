@@ -56,7 +56,7 @@ export interface RestoreStatus {
 /** 恢复原书后迁回的数据量 */
 export interface RestoreSummary {
   originalId: string
-  migrated: { progress: number; bookmarks: number; shelf: number; history: number; prefs: number }
+  migrated: { progress: number; bookmarks: number; shelf: number; history: number; prefs: number; highlights: number; mind_nodes: number }
   warnings: string[]
 }
 

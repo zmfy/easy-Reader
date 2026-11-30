@@ -25,6 +25,9 @@ const { PositionMapper } = require('../../../src/services/txt-organize/position-
 const { readTxtLines } = require('../../../src/services/txt-organize/lines') as typeof import('../../../src/services/txt-organize/lines');
 const { buildStructure } = require('../../../src/services/txt-organize/structure') as typeof import('../../../src/services/txt-organize/structure');
 const { writeOrganizedEpub } = require('../../../src/services/txt-organize/writer') as typeof import('../../../src/services/txt-organize/writer');
+const { TxtParser } = require('../../../src/plugins/parser-txt') as typeof import('../../../src/plugins/parser-txt');
+const { EpubParser } = require('../../../src/plugins/parser-epub') as typeof import('../../../src/plugins/parser-epub');
+const { decodeHtmlEntities } = require('../../../src/utils/html') as typeof import('../../../src/utils/html');
 /* eslint-enable @typescript-eslint/no-var-requires */
 import type { Candidate } from '../../../src/services/txt-organize/candidates';
 import type { Label } from '../../../src/services/txt-organize/judge';
@@ -123,6 +126,45 @@ async function makeAdopted(beforeAdopt?: (fx: Fixture) => void): Promise<Fixture
   return fx;
 }
 
+// 阅读器划线偏移 = .chapter-content 的 textContent：去标签、解码实体（同 apply.test.ts）
+const plain = (html: string) => decodeHtmlEntities(html.replace(/<[^>]*>/g, ''));
+async function originalText(src: string, c: number): Promise<string> {
+  const t = new TxtParser();
+  await t.load(src);
+  return plain(await t.getChapterContent(c));
+}
+async function organizedText(file: string, k: number): Promise<string> {
+  const e = new EpubParser();
+  await e.load(file);
+  return plain(await e.getChapterContent(k));
+}
+
+/** 学习版数据（同 apply.test.ts）：u1 两条划线（一条带批注）、一个挂在划线下的导图节点（带出处）、一个不挂划线的导图节点 */
+async function addStudyData(fx: Fixture): Promise<void> {
+  const hl = db.prepare(
+    `INSERT INTO highlights (id, user_id, book_id, chapter_index, start_offset, end_offset, text, note, updated_at)
+     VALUES (?, 'u1', ?, ?, ?, ?, ?, ?, '2026-11-20 10:00:00')`
+  );
+  const c4 = (await originalText(fx.src, 3)).indexOf('c4');
+  const b3 = (await originalText(fx.src, 2)).indexOf('b3');
+  hl.run('h1', fx.origId, 3, c4, c4 + 2, 'c4', '批注一');
+  hl.run('h2', fx.origId, 2, b3, b3 + 2, 'b3', null);
+  const node = db.prepare(
+    `INSERT INTO mind_nodes (id, user_id, book_id, parent_id, chapter_index, highlight_id, label, kind, source_chapter, source_paragraph)
+     VALUES (?, 'u1', ?, NULL, ?, ?, ?, ?, ?, ?)`
+  );
+  node.run('n1', fx.origId, 3, 'h1', 'c4', 'highlight', 2, 1);
+  node.run('n2', fx.origId, 1, null, '自建', 'custom', null, null);
+}
+
+/** 造整理版、写学习版数据后采纳（keep_new_hide_old） */
+async function makeAdoptedWithStudy(): Promise<Fixture> {
+  const fx = await makeOrganized();
+  await addStudyData(fx);
+  await applyOrganizeDecision({ payload: fx.payload }, 'keep_new_hide_old', 'admin1', db);
+  return fx;
+}
+
 const book = (id: string) => db.prepare('SELECT * FROM books WHERE id = ?').get(id) as Record<string, unknown> | undefined;
 const rowsOf = (table: string, bookId: string, order = 'user_id') =>
   db.prepare(`SELECT * FROM ${table} WHERE book_id = ? ORDER BY ${order}`).all(bookId) as Array<Record<string, unknown>>;
@@ -137,7 +179,7 @@ beforeEach(() => {
     DELETE FROM txt_organize_jobs; DELETE FROM txt_organize_chapter_map; DELETE FROM txt_organize_rejections;
     DELETE FROM scan_batch_items; DELETE FROM scan_batches; DELETE FROM books;
     DELETE FROM reading_progress; DELETE FROM bookmarks; DELETE FROM shelf; DELETE FROM reading_history; DELETE FROM reader_book_prefs;
-    DELETE FROM book_ai_metadata; DELETE FROM audit_log;
+    DELETE FROM book_ai_metadata; DELETE FROM audit_log; DELETE FROM highlights; DELETE FROM mind_nodes;
   `);
   for (const f of fs.readdirSync(BOOKS)) fs.rmSync(path.join(BOOKS, f), { force: true });
 });
@@ -187,7 +229,7 @@ describe('restoreOriginal', () => {
     const mtime = fs.statSync(fx.src).mtimeMs;
 
     const summary = await restoreOriginal(db, fx.orgId, 'admin1');
-    expect(summary).toEqual({ originalId: fx.origId, migrated: { progress: 0, bookmarks: 0, shelf: 0, history: 0, prefs: 0 }, warnings: [] });
+    expect(summary).toEqual({ originalId: fx.origId, migrated: { progress: 0, bookmarks: 0, shelf: 0, history: 0, prefs: 0, highlights: 0, mind_nodes: 0 }, warnings: [] });
 
     expect(book(fx.origId)).toMatchObject({ status: 'normal', duplicate_of: null, title: '青牛记' });
     expect(book(fx.orgId)).toBeUndefined();
@@ -251,7 +293,7 @@ describe('restoreOriginal', () => {
     db.prepare("INSERT INTO reader_book_prefs (user_id, book_id, toc_chapters_only) VALUES ('u3', ?, 1)").run(fx.orgId);
 
     const summary = await restoreOriginal(db, fx.orgId, 'admin1');
-    expect(summary.migrated).toEqual({ progress: 0, bookmarks: 3, shelf: 1, history: 1, prefs: 2 });
+    expect(summary.migrated).toEqual({ progress: 0, bookmarks: 3, shelf: 1, history: 1, prefs: 2, highlights: 0, mind_nodes: 0 });
 
     expect(rowsOf('bookmarks', fx.origId, 'id').map(r => [r.id, r.user_id, r.chapter_index, r.scroll_top, r.note])).toEqual([
       ['bm1', 'u1', expectedChapters[0], 0, '一'],
@@ -343,6 +385,94 @@ describe('restoreOriginal', () => {
     expect(summary.migrated.progress).toBe(1);
     expect(rowsOf('reading_progress', fx.origId).map(r => [r.chapter_index, r.paragraph_index])).toEqual([[expected.chapterIndex, 0]]);
     expect(book(fx.origId)).toMatchObject({ status: 'normal' });
+  });
+
+  it('migrates highlights and mind nodes back：采纳再恢复，划线回到同一段原文、导图节点跟着划线', async () => {
+    const fx = await makeOrganized();
+    await addStudyData(fx);
+    const original = [rowsOf('highlights', fx.origId, 'id'), rowsOf('mind_nodes', fx.origId, 'id')];
+    await applyOrganizeDecision({ payload: fx.payload }, 'keep_new_hide_old', 'admin1', db);
+    expect(rowsOf('highlights', fx.orgId)).toHaveLength(2);
+    expect(rowsOf('mind_nodes', fx.orgId)).toHaveLength(2);
+
+    const summary = await restoreOriginal(db, fx.orgId, 'admin1');
+    expect(summary.migrated).toMatchObject({ highlights: 2, mind_nodes: 2 });
+    expect(summary.warnings).toEqual([]);
+    // 往返之后与采纳前完全一致（章节、起止偏移、原文、批注、更新时间；导图节点的章节、所挂划线、出处）
+    expect([rowsOf('highlights', fx.origId, 'id'), rowsOf('mind_nodes', fx.origId, 'id')]).toEqual(original);
+    for (const h of original[0]) {
+      expect((await originalText(fx.src, h.chapter_index as number)).slice(h.start_offset as number, h.end_offset as number)).toBe(h.text);
+    }
+    expect(rowsOf('highlights', fx.orgId)).toEqual([]);
+    expect(rowsOf('mind_nodes', fx.orgId)).toEqual([]);
+  });
+
+  it('maps mind node source paragraph back：采纳后在整理版上新建的划线 / 导图节点也迁回', async () => {
+    const fx = await makeAdoptedWithStudy();
+    // 整理版第三章第 5 段（c4）上新划的线、新建的带出处节点（挂在它下面）和不挂划线的带出处节点
+    const org3 = await organizedText(fx.orgFile, 3);
+    db.prepare(
+      `INSERT INTO highlights (id, user_id, book_id, chapter_index, start_offset, end_offset, text, note)
+       VALUES ('h3', 'u2', ?, 3, ?, ?, 'c5', '新批注')`
+    ).run(fx.orgId, org3.indexOf('c5'), org3.indexOf('c5') + 2);
+    const node = db.prepare(
+      `INSERT INTO mind_nodes (id, user_id, book_id, parent_id, chapter_index, highlight_id, label, kind, source_chapter, source_paragraph)
+       VALUES (?, 'u2', ?, NULL, ?, ?, ?, ?, ?, ?)`
+    );
+    node.run('n3', fx.orgId, 3, 'h3', 'c5', 'highlight', 3, 5);
+    node.run('n4', fx.orgId, 2, null, '自建二', 'custom', 2, 3);
+
+    const mapper = await PositionMapper.create(fx.src, fx.orgId, db);
+    const n3Source = await mapper.mapProgressBack({ chapterIndex: 3, paragraphIndex: 5, paragraphOffset: 0 });
+    // 整理版第二章第 3 段（b3）→ 原书「第七章」第 1 段
+    expect(await mapper.mapProgressBack({ chapterIndex: 2, paragraphIndex: 3, paragraphOffset: 0 }))
+      .toEqual({ chapterIndex: 2, paragraphIndex: 1, paragraphOffset: 0 });
+
+    const summary = await restoreOriginal(db, fx.orgId, 'admin1');
+    expect(summary.migrated).toMatchObject({ highlights: 3, mind_nodes: 4 });
+    const h3 = db.prepare("SELECT * FROM highlights WHERE id = 'h3'").get() as Record<string, unknown>;
+    expect(h3).toMatchObject({ book_id: fx.origId, chapter_index: 3, text: 'c5', note: '新批注' });
+    expect((await originalText(fx.src, 3)).slice(h3.start_offset as number, h3.end_offset as number)).toBe('c5');
+    expect(rowsOf('mind_nodes', fx.origId, 'id').map(n => [n.id, n.chapter_index, n.highlight_id, n.source_chapter, n.source_paragraph])).toEqual([
+      ['n1', 3, 'h1', 2, 1],
+      ['n2', 1, null, null, null],
+      ['n3', 3, 'h3', n3Source.chapterIndex, n3Source.paragraphIndex],
+      ['n4', mapper.mapChapterBack(2), null, 2, 1],
+    ]);
+  });
+
+  it('keeps unlocated highlight with warning：原书里找不到原文的划线保留在换算章节并记警告', async () => {
+    const fx = await makeAdoptedWithStudy();
+    db.prepare(
+      `INSERT INTO highlights (id, user_id, book_id, chapter_index, start_offset, end_offset, text, note)
+       VALUES ('h-lost', 'u1', ?, 3, 5, 10, '不存在的话', '找不到也要留着')`
+    ).run(fx.orgId);
+    const summary = await restoreOriginal(db, fx.orgId, 'admin1');
+    expect(summary.migrated).toMatchObject({ highlights: 3, mind_nodes: 2 });
+    expect(summary.warnings).toEqual(['1 条划线在原书中没找到原文位置，已保留在对应章节（批注不受影响）']);
+    expect(db.prepare("SELECT book_id, chapter_index, end_offset - start_offset AS len, note FROM highlights WHERE id = 'h-lost'").get())
+      .toEqual({ book_id: fx.origId, chapter_index: 3, len: 5, note: '找不到也要留着' });
+  });
+
+  it('migrates highlights back with proportional mapping when source changed', async () => {
+    const fx = await makeAdoptedWithStudy();
+    const t = new Date(Date.now() + 60_000);
+    fs.utimesSync(fx.src, t, t);
+    const mapper = await PositionMapper.create(fx.src, fx.orgId, db, { forceProportional: true });
+
+    const summary = await restoreOriginal(db, fx.orgId, 'admin1');
+    expect(summary.migrated).toMatchObject({ highlights: 2, mind_nodes: 2 });
+    expect(summary.warnings).toEqual([]);
+    const hls = rowsOf('highlights', fx.origId, 'id');
+    expect(hls.map(h => [h.id, h.chapter_index, h.text])).toEqual([['h1', mapper.mapChapterBack(3), 'c4'], ['h2', mapper.mapChapterBack(2), 'b3']]);
+    for (const h of hls) {
+      expect((await originalText(fx.src, h.chapter_index as number)).slice(h.start_offset as number, h.end_offset as number)).toBe(h.text);
+    }
+    // 比例换算：出处只换章、段落回到 0
+    expect(rowsOf('mind_nodes', fx.origId, 'id').map(n => [n.id, n.chapter_index, n.source_chapter, n.source_paragraph])).toEqual([
+      ['n1', mapper.mapChapterBack(3), mapper.mapChapterBack(2), 0],
+      ['n2', mapper.mapChapterBack(2), null, null],
+    ]);
   });
 
   it('restored job does not block new organize', async () => {

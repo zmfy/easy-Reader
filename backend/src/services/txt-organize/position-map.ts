@@ -72,10 +72,12 @@ function locateText(full: string, candidate: number, text: string): number {
  *
  * 原文件不存在 / 解析失败时退化为按章节序号比例换算，不抛错；原文件在整理后被改过时由调用方传 forceProportional，
  * 同样按比例换算（对照表的字节区间已对不上）。原书章节数未知时章节序号一一对应、夹到整理版范围内。
- * 划线（mapTextRange）还要读整理版 EPUB 在章里找原文，所以比例换算模式下也尽量加载整理版。
+ * 划线（mapTextRange / mapTextRangeBack）还要读整理版 EPUB / 原书在章里找原文，所以比例换算模式下也尽量加载两边。
  */
 export class PositionMapper {
   private txt: TxtParser | null = null;
+  /** 已加载的原书（比例换算模式下也有，只用于 mapTextRangeBack 在原书章里找原文）；txt 非空时与它相同 */
+  private originalParser: TxtParser | null = null;
   private epub: EpubParser | null = null;
   /** 原书各章起点字节（第 0 章从 0 算起：开头的书名 / 前言显示在第 0 章） */
   private originalStarts: number[] = [];
@@ -114,10 +116,11 @@ export class PositionMapper {
     } catch {
       return mapper;
     }
-    if (opts.forceProportional) return mapper;
     try {
       const txt = new TxtParser();
       await txt.load(originalPath);
+      mapper.originalParser = txt;
+      if (opts.forceProportional) return mapper;
       const starts = txt.getHeadingStarts().map(s => s.byte);
       if (starts.length === 0) return mapper;
       mapper.txt = txt;
@@ -186,6 +189,46 @@ export class PositionMapper {
     } catch {
       // 原文件 / 整理版在换算途中被删 / 改动等：章节按比例，偏移原样
       return miss(this.mapChapter(chapterIndex), start);
+    }
+  }
+
+  /**
+   * 划线反向（恢复原书时迁回划线）：整理版第 k 章 textContent 偏移 start 处的 text → 原书的章节与偏移。
+   * start 所在块按 mapProgressBack 换到原书 (章 c, 段 q)，候选位置 = 第 q 块起点 + 块内偏移；在原书第 c 章全文里按阅读器规则找 text，
+   * 找不到再试 c−1、c+1 章；都找不到 → 第 c 章候选位置（located=false）。
+   * 比例换算模式：章节按 mapChapterBack、偏移原样，只在该章里找。不抛错
+   */
+  async mapTextRangeBack(chapterIndex: number, start: number, text: string): Promise<TextRange> {
+    const miss = (c: number, s: number): TextRange => ({ chapterIndex: c, start: s, end: s + text.length, located: false });
+    if (this.rows.length === 0) return miss(0, start);
+    try {
+      let c = this.mapChapterBack(chapterIndex);
+      let candidate = start;
+      let tries = [c];
+      if (this.txt) {
+        const k = clamp(chapterIndex, 0, this.rows.length - 1);
+        const { blocks } = chapterText(await this.organizedHtml(k));
+        let p = 0;
+        while (p + 1 < blocks.length && blocks[p + 1] <= start) p++;
+        const d = Math.max(0, start - (blocks[p] ?? 0));
+        const pos = await this.mapProgressBack({ chapterIndex: k, paragraphIndex: p, paragraphOffset: 0 });
+        c = pos.chapterIndex;
+        const original = chapterText(await this.originalHtml(c));
+        candidate = (original.blocks[Math.min(pos.paragraphIndex, original.blocks.length - 1)] ?? 0) + d;
+        tries = [c, c - 1, c + 1];
+      }
+      if (!this.originalParser) return miss(c, candidate);
+      for (const j of tries) {
+        if (j < 0 || (this.txt && j >= this.originalStarts.length)) continue;
+        const full = chapterText(await this.originalHtml(j)).text;
+        // 相邻章：前一章从章末、后一章从章首找最近的
+        const found = locateText(full, j === c ? candidate : j < c ? full.length : 0, text);
+        if (found >= 0) return { chapterIndex: j, start: found, end: found + text.length, located: true };
+      }
+      return miss(c, candidate);
+    } catch {
+      // 原文件 / 整理版在换算途中被删 / 改动等：章节按比例，偏移原样
+      return miss(this.mapChapterBack(chapterIndex), start);
     }
   }
 
@@ -332,7 +375,7 @@ export class PositionMapper {
   private originalHtml(c: number): Promise<string> {
     let cached = this.originalHtmlCache.get(c);
     if (!cached) {
-      cached = this.txt!.getChapterContent(c);
+      cached = this.originalParser!.getChapterContent(c);
       this.originalHtmlCache.set(c, cached);
     }
     return cached;
