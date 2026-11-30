@@ -12,6 +12,7 @@ import { notifyOrganizeResult } from '../notices';
 import { collectCandidates } from './candidates';
 import { judgeCandidates } from './judge';
 import { buildStructure } from './structure';
+import { planVolumes } from './volume-plan';
 import { organizedDir, writeOrganizedEpub } from './writer';
 
 /**
@@ -27,7 +28,7 @@ export const ORGANIZE_DAILY_LIMIT = 3;
 const ORGANIZED_SUFFIX = '（整理版）';
 
 export type OrganizeJobStatus = 'pending' | 'running' | 'review' | 'failed' | 'done';
-export type OrganizePhase = 'candidates' | 'judging' | 'writing';
+export type OrganizePhase = 'candidates' | 'judging' | 'volumes' | 'writing';
 
 export interface OrganizeJob {
   id: string;
@@ -268,8 +269,12 @@ async function runJob(job: { id: string; book_id: string; requested_by: string }
   const progress = db.prepare('UPDATE txt_organize_jobs SET batches_done = ?, batches_total = ? WHERE id = ?');
   const judged = await judgeCandidates(candidates, { title: book.title, author: book.author }, db,
     (done, total) => { progress.run(done, total, job.id); });
-  const structure = buildStructure(candidates, judged.labels, stat.size);
-  const notes = [...judged.notes, ...structure.notes];
+
+  // 2.5 全书定卷（失败不影响任务，退回逐批结果）
+  setPhase.run('volumes', job.id);
+  const volumePlan = await planVolumes(candidates, judged.labels, { title: book.title, author: book.author }, db);
+  const structure = buildStructure(candidates, judged.labels, stat.size, volumePlan.plan);
+  const notes = [...judged.notes, ...volumePlan.notes, ...structure.notes];
   setPhase.run('writing', job.id);
 
   // 3. 写整理版 EPUB（逐字校验不一致时 writer 自己删文件并抛错）
