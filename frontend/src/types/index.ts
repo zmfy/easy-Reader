@@ -204,7 +204,7 @@ export interface OrganizeJob {
   id: string
   book_id: string
   requested_by?: string
-  status: 'pending' | 'running' | 'review' | 'failed' | 'done'
+  status: 'pending' | 'running' | 'review' | 'failed' | 'done' | 'restored'
   phase: 'candidates' | 'judging' | 'volumes' | 'writing' | null
   batches_done: number
   batches_total: number

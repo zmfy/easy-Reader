@@ -360,7 +360,7 @@ function initSchema(): void {
       id TEXT PRIMARY KEY,
       book_id TEXT NOT NULL,
       requested_by TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',   -- pending / running / review / failed / done
+      status TEXT NOT NULL DEFAULT 'pending',   -- pending / running / review / failed / done / restored（已恢复原书）
       phase TEXT,
       batches_done INTEGER DEFAULT 0,
       batches_total INTEGER DEFAULT 0,

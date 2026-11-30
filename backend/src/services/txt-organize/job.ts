@@ -27,7 +27,7 @@ const BOOKS_DIR = process.env.BOOKS_DIR || '/app/books';
 export const ORGANIZE_DAILY_LIMIT = 3;
 const ORGANIZED_SUFFIX = '（整理版）';
 
-export type OrganizeJobStatus = 'pending' | 'running' | 'review' | 'failed' | 'done';
+export type OrganizeJobStatus = 'pending' | 'running' | 'review' | 'failed' | 'done' | 'restored';
 export type OrganizePhase = 'candidates' | 'judging' | 'volumes' | 'writing';
 
 export interface OrganizeJob {
@@ -129,12 +129,12 @@ export function requestOrganize(
   return getJob(id, db)!;
 }
 
-/** 这本书最近一个任务（已完成审核的 done 不算，返回 null）；failed 也返回，供前端显示失败原因 */
+/** 这本书最近一个任务（已完成审核的 done、已恢复原书的 restored 不算，返回 null）；failed 也返回，供前端显示失败原因 */
 export function getActiveOrganizeJob(bookId: string, db: Database.Database = getDb()): OrganizeJob | null {
   const row = db.prepare(
     `SELECT ${JOB_COLUMNS} FROM txt_organize_jobs WHERE book_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`
   ).get(bookId) as JobRow | undefined;
-  return row && row.status !== 'done' ? toJob(row) : null;
+  return row && row.status !== 'done' && row.status !== 'restored' ? toJob(row) : null;
 }
 
 /** 这本书当前版本（文件大小一致）被拒绝过的整理；文件读不到时用书库记录的大小 */
