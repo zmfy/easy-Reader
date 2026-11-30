@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { aiManager } from '../../ai/ai-manager';
 import { extractJsonObject } from '../../ai/json-extract';
 import { Candidate } from './candidates';
 import { chatWithRetry, Label } from './judge';
@@ -115,42 +116,78 @@ export function dropBaselessVolumes(groups: PlanGroup[], candidates: Candidate[]
   });
 }
 
+/** 联网查分卷的提示词：只要卷名和起始章号（要章名会让模型逐卷反复搜索，又慢又贵） */
+export function buildSearchPrompt(book: { title: string; author?: string | null }): string {
+  return `请联网查询网络小说《${book.title}》（作者：${book.author || '未知'}）的官方分卷：按先后顺序列出全书每一卷（含番外），每卷只要卷名（不含「第X卷」编号）和该卷第一章的章号（阿拉伯数字）。
+搜索一两次、找到一份完整可信的分卷目录（如百科、正版站目录）就直接作答，不要逐卷反复核实，不需要章名。查不到的卷不要猜；查不到这本书的分卷就返回空数组。
+只返回 JSON：{"knownVolumes":[{"name":"卷名","startChapterNo":1}],"sources":["url"]}`;
+}
+
+/** 用核对通过的分卷表替换 groups 中的卷，部沿用 groups */
+function mergeVolumes(groups: PlanGroup[], volumes: PlanGroup[]): PlanGroup[] {
+  return [...groups.filter(g => g.type === 'part'), ...volumes]
+    .sort((a, b) => a.startId - b.startId || (a.type === 'part' ? -1 : 1) - (b.type === 'part' ? -1 : 1));
+}
+
 export async function planVolumes(
   candidates: Candidate[], labels: Label[],
   book: { title: string; author?: string | null }, db: Database.Database,
+  opts: { webSearch?: boolean } = {},
 ): Promise<{ plan: PlanGroup[] | null; notes: string[] }> {
   const outline = buildOutline(candidates, labels);
   if (!outline) return { plan: null, notes: ['全书定卷未采用：目录提纲过长'] };
 
   const base = `${VOLUME_PLAN_INSTRUCTIONS}\n\n书名：${book.title}\n作者：${book.author || '未知'}\n\n全书目录提纲：\n${outline.text}`;
   let reason = '';
-  const extra: string[] = [];
+  let res: { groups: PlanGroup[]; knownVolumes?: unknown } | null = null;
   try {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 2 && !res; attempt++) {
       const prompt = attempt === 0 ? base
         : `${base}\n\n你上一次的回答不合格：${reason}\n请改正后重新只返回 JSON。`;
-      const res = validatePlan(await chatWithRetry(prompt, db), candidates, labels, outline);
-      if ('groups' in res) {
-        if (Array.isArray(res.knownVolumes) && res.knownVolumes.length > 0) {
-          const known = validateKnownVolumes(res.knownVolumes, res.groups, candidates, labels);
-          if ('volumes' in known) {
-            const plan = [...res.groups.filter(g => g.type === 'part'), ...known.volumes]
-              .sort((a, b) => a.startId - b.startId || (a.type === 'part' ? -1 : 1) - (b.type === 'part' ? -1 : 1));
-            return { plan, notes: [`全书定卷：采用 AI 对本书的了解定出 ${known.volumes.length} 卷（各卷起始章名均与原文核对一致）`] };
-          }
-          extra.push(`AI 提供的本书分卷未采用：${known.error}`);
-        }
-        const parts = res.groups.filter(g => g.type === 'part').length;
-        const volumes = res.groups.length - parts;
-        const note = res.groups.length === 0 ? '全书定卷：AI 判断全书不分卷' : `全书定卷：AI 定出 ${parts} 部 ${volumes} 卷`;
-        return { plan: res.groups, notes: [note, ...extra] };
-      }
-      reason = res.error;
+      const r = validatePlan(await chatWithRetry(prompt, db), candidates, labels, outline);
+      if ('groups' in r) res = r;
+      else reason = r.error;
     }
   } catch (e) {
     return { plan: null, notes: [`全书定卷未采用：AI 调用失败（${e instanceof Error ? e.message : String(e)}）`] };
   }
-  return { plan: null, notes: [`全书定卷未采用：${reason}`] };
+  if (!res) return { plan: null, notes: [`全书定卷未采用：${reason}`] };
+
+  const extra: string[] = [];
+  // AI 凭对本书的了解给出的分卷表：须逐卷核对起始章名
+  if (Array.isArray(res.knownVolumes) && res.knownVolumes.length > 0) {
+    const known = validateKnownVolumes(res.knownVolumes, res.groups, candidates, labels);
+    if ('volumes' in known) {
+      return { plan: mergeVolumes(res.groups, known.volumes), notes: [`全书定卷：采用 AI 对本书的了解定出 ${known.volumes.length} 卷（各卷起始章名均与原文核对一致）`] };
+    }
+    extra.push(`AI 提供的本书分卷未采用：${known.error}`);
+  }
+
+  // 联网查分卷（发起整理时勾选）：按起始章号核对，失败不影响整理
+  if (opts.webSearch) {
+    try {
+      const obj = extractJsonObject(await aiManager.searchChat(buildSearchPrompt(book), db));
+      const table = obj?.knownVolumes;
+      if (!Array.isArray(table) || table.length === 0) {
+        extra.push('联网未查到本书的分卷');
+      } else {
+        const found = validateKnownVolumes(table, res.groups, candidates, labels, { requireTitle: false });
+        if ('volumes' in found) {
+          const sources = Array.isArray(obj!.sources) ? (obj!.sources as unknown[]).filter(x => typeof x === 'string').slice(0, 3) : [];
+          const from = sources.length ? `（来源：${sources.join('、')}）` : '';
+          return { plan: mergeVolumes(res.groups, found.volumes), notes: [`全书定卷：联网查到本书分卷 ${found.volumes.length} 卷，起始章号与原文核对一致${from}`, ...extra] };
+        }
+        extra.push(`联网查到的分卷未采用：${found.error}`);
+      }
+    } catch (e) {
+      extra.push(`联网查询分卷失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  const parts = res.groups.filter(g => g.type === 'part').length;
+  const volumes = res.groups.length - parts;
+  const note = res.groups.length === 0 ? '全书定卷：AI 判断全书不分卷' : `全书定卷：AI 定出 ${parts} 部 ${volumes} 卷`;
+  return { plan: res.groups, notes: [note, ...extra] };
 }
 
 export interface KnownVolume { name: string; startChapterNo: number; startChapterTitle?: string }

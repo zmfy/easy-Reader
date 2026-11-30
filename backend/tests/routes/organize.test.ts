@@ -28,12 +28,15 @@ jest.mock('../../src/middleware/auth', () => {
 
 // AI：「第…章」→ chapter，其余 → noise/text（同 job.test.ts）
 let mockAiConfigured = true;
+let mockWebSearch = true;
 jest.mock('../../src/ai/ai-manager', () => {
   const actual = jest.requireActual('../../src/ai/ai-manager');
   return {
     ...actual,
     isAiConfigured: () => mockAiConfigured,
     aiManager: {
+      supportsWebSearch: () => mockWebSearch,
+      searchChat: async () => JSON.stringify({ knownVolumes: [] }),
       chat: async (prompt: string) => {
         if (prompt.includes('全书目录提纲')) return JSON.stringify({ groups: [] });
         const labels = [...prompt.matchAll(/^#(\d+)\t([^\t]+)\t/gm)].map(m => (
@@ -105,6 +108,7 @@ const settle = () => waitFor(() =>
 beforeEach(() => {
   mockUser = ADMIN;
   mockAiConfigured = true;
+  mockWebSearch = true;
   db.exec(`
     DELETE FROM txt_organize_jobs; DELETE FROM txt_organize_chapter_map; DELETE FROM scan_batch_items;
     DELETE FROM scan_batches; DELETE FROM notices; DELETE FROM books; DELETE FROM scan_tasks;
@@ -144,7 +148,7 @@ describe('POST / GET /api/reader/:bookId/organize', () => {
     addBook('b1');
     mockUser = READER;
     let j = await (await api('/reader/b1/organize')).json();
-    expect(j.data).toEqual({ available: true, job: null, lastRejectedAt: null });
+    expect(j.data).toEqual({ available: true, job: null, webSearchAvailable: false, lastRejectedAt: null });
 
     const res = await post('/reader/b1/organize');
     expect(res.status).toBe(200);
@@ -354,5 +358,39 @@ describe('原文件变化提示', () => {
     // 原文件删除：不提示
     fs.rmSync(file);
     expect((await detail(orgId)).organized_stale).toBe(false);
+  });
+});
+
+describe('organize webSearch switch', () => {
+  const postWith = (p: string, body: unknown) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const webSearchOf = (bookId: string) => (db.prepare('SELECT web_search FROM txt_organize_jobs WHERE book_id = ?').get(bookId) as { web_search: number }).web_search;
+
+  it('GET reports webSearchAvailable only for admins with a supporting plugin', async () => {
+    addBook('w1');
+    expect((await (await api('/reader/w1/organize')).json()).data.webSearchAvailable).toBe(true);
+    mockWebSearch = false;
+    expect((await (await api('/reader/w1/organize')).json()).data.webSearchAvailable).toBe(false);
+    mockWebSearch = true;
+    mockUser = READER;
+    expect((await (await api('/reader/w1/organize')).json()).data.webSearchAvailable).toBe(false);
+  });
+
+  it('admin can turn on web search', async () => {
+    addBook('w2');
+    expect((await postWith('/reader/w2/organize', { webSearch: true })).status).toBe(200);
+    expect(webSearchOf('w2')).toBe(1);
+  });
+
+  it('defaults to off and ignores readers or unsupported plugins', async () => {
+    addBook('w3'); addBook('w4'); addBook('w5');
+    await postWith('/reader/w3/organize', {});
+    expect(webSearchOf('w3')).toBe(0);
+    mockWebSearch = false;
+    await postWith('/reader/w4/organize', { webSearch: true });
+    expect(webSearchOf('w4')).toBe(0);
+    mockWebSearch = true;
+    mockUser = READER;
+    await postWith('/reader/w5/organize', { webSearch: true });
+    expect(webSearchOf('w5')).toBe(0);
   });
 });

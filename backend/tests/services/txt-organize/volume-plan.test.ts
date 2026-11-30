@@ -374,3 +374,74 @@ describe('validateKnownVolumes anchors and number-only mode', () => {
     expect(run([{ name: '甲', startChapterNo: 1 }, { name: '乙', startChapterNo: 3 }], true)).toHaveProperty('error');
   });
 });
+
+describe('planVolumes webSearch', () => {
+  const realDelays = judgeRetry.delaysMs;
+  beforeEach(() => { judgeRetry.delaysMs = []; jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { judgeRetry.delaysMs = realDelays; jest.restoreAllMocks(); });
+
+  const groups = [{ type: 'volume', startId: 0, name: '精绝古城' }, { type: 'volume', startId: 3, name: '云南虫谷' }];
+  const plain = JSON.stringify({ groups, knownVolumes: [], notes: [] });
+  const searched = (knownVolumes: unknown) => JSON.stringify({ knownVolumes, sources: ['https://example.com/a'] });
+  const goodTable = [{ name: '精绝古城', startChapterNo: 1 }, { name: '云南虫谷', startChapterNo: 3 }, { name: '昆仑神宫', startChapterNo: 4 }];
+
+  it('adopts searched volumes', async () => {
+    const { candidates, labels } = twoVolumes();
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(plain);
+    const search = jest.spyOn(aiManager, 'searchChat').mockResolvedValueOnce(searched(goodTable));
+    const r = await planVolumes(candidates, labels, book, db, { webSearch: true });
+    expect(r.plan).toEqual([
+      { type: 'volume', startId: 0, name: '精绝古城' }, { type: 'volume', startId: 3, name: '云南虫谷' },
+      { type: 'volume', startId: 5, name: '昆仑神宫' },
+    ]);
+    const notes = r.notes.join('\n');
+    expect(notes).toContain('联网查到本书分卷 3 卷');
+    expect(notes).toContain('https://example.com/a');
+    expect(search.mock.calls[0][0]).toContain('《测试书》');
+    expect(search.mock.calls[0][0]).toContain('某作者');
+  });
+
+  it('keeps text plan when searched table fails verification', async () => {
+    const { candidates, labels } = twoVolumes();
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(plain);
+    jest.spyOn(aiManager, 'searchChat').mockResolvedValueOnce(searched([{ name: '精绝古城', startChapterNo: 1 }, { name: '云南虫谷', startChapterNo: 4 }]));
+    const r = await planVolumes(candidates, labels, book, db, { webSearch: true });
+    expect(r.plan).toEqual(groups);
+    expect(r.notes.join('\n')).toContain('联网查到的分卷未采用');
+  });
+
+  it('notes empty search result', async () => {
+    const { candidates, labels } = twoVolumes();
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(plain);
+    jest.spyOn(aiManager, 'searchChat').mockResolvedValueOnce(searched([]));
+    const r = await planVolumes(candidates, labels, book, db, { webSearch: true });
+    expect(r.plan).toEqual(groups);
+    expect(r.notes.join('\n')).toContain('联网未查到本书的分卷');
+  });
+
+  it('notes search failure without failing', async () => {
+    const { candidates, labels } = twoVolumes();
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(plain);
+    jest.spyOn(aiManager, 'searchChat').mockRejectedValueOnce(new Error('超时'));
+    const r = await planVolumes(candidates, labels, book, db, { webSearch: true });
+    expect(r.plan).toEqual(groups);
+    expect(r.notes.join('\n')).toContain('联网查询分卷失败：超时');
+  });
+
+  it('does not search when switch is off', async () => {
+    const { candidates, labels } = twoVolumes();
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(plain);
+    const search = jest.spyOn(aiManager, 'searchChat');
+    await planVolumes(candidates, labels, book, db);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('does not search when memory table was adopted', async () => {
+    const { candidates, labels } = twoVolumes();
+    const kv = (name: string, startChapterNo: number, startChapterTitle: string) => ({ name, startChapterNo, startChapterTitle });
+    jest.spyOn(aiManager, 'chat').mockResolvedValueOnce(JSON.stringify({ groups, knownVolumes: [kv('精绝古城', 1, '初入'), kv('云南虫谷', 3, '再入')] }));
+    const search = jest.spyOn(aiManager, 'searchChat');
+    await planVolumes(candidates, labels, book, db, { webSearch: true });
+    expect(search).not.toHaveBeenCalled();
+  });
+});
