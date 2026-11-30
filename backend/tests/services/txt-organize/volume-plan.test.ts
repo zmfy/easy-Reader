@@ -101,6 +101,8 @@ describe('validatePlan', () => {
     const { candidates, labels, outline } = build([['正文卷', 'volume'], ['第一章 a', 'chapter']]);
     const r = validatePlan(J([{ type: 'volume', startId: 0, name: '正文' }]), candidates, labels, outline) as { groups: { name: string }[] };
     expect(r.groups[0].name).toBe('');
+    const r2 = validatePlan(J([{ type: 'volume', startId: 0, name: '正文卷' }]), candidates, labels, outline) as { groups: { name: string }[] };
+    expect(r2.groups[0].name).toBe('');
   });
 
   it('strips book-title marks', () => {

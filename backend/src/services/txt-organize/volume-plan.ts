@@ -23,7 +23,7 @@ export const VOLUME_PLAN_INSTRUCTIONS = `你是中文网络小说 TXT 的目录�
 
 const TITLE_EDGE_RE = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
 /** 栏目标签，不是卷名 */
-const SECTION_LABELS = ['正文', '作品相关'];
+const SECTION_LABELS = ['正文', '正文卷', '作品相关'];
 const squash = (s: string) => s.replace(/\s+/g, '');
 
 export function validatePlan(
