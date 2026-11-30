@@ -2,6 +2,7 @@ import { chapterNumberValue, stripTitlePromo } from '../../plugins/parser-txt';
 import { Candidate } from './candidates';
 import { Label } from './judge';
 import { readTxtLines } from './lines';
+import type { PlanGroup } from './volume-plan';
 
 export interface OrgSection {
   level: 0 | 1 | 2;
@@ -35,7 +36,7 @@ const isStructural = (l: Label) => l.type === 'part' || l.type === 'volume' || l
 const NUM_RE = /第([零〇一二两三四五六七八九十百千万\d]+)([章节回集卷部])/g;
 
 /** 标题行的编号（最后一个「第N章/节/回/集」，没有时取最后一个「第N卷/部」）和去掉编号后的名称 */
-function headingParts(text: string): { unit: 'chapter' | 'volume' | null; num: number; name: string } {
+export function headingParts(text: string): { unit: 'chapter' | 'volume' | null; num: number; name: string } {
   const s = stripTitlePromo(text.trim())
     .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/\s+/g, '');
@@ -62,7 +63,7 @@ export function isDuplicateOf(dupText: string, headingText: string): boolean {
   return namesMatch(d.name, h.name);
 }
 
-const NUM_CHARS = '[零〇一二两三四五六七八九十百千万\\d０-９]+';
+export const NUM_CHARS = '[零〇一二两三四五六七八九十百千万\\d０-９]+';
 /** 行首「第X部」（「第一部分」不算） */
 const PART_PREFIX_RE = new RegExp(`^第\\s*(${NUM_CHARS})\\s*部(?!分)`);
 /** 行首（可带「第X部」）「第Y卷<卷名>」，后面紧跟「第Z章/节/回/集」 */
@@ -95,6 +96,31 @@ export function displayTitle(originalText: string, context: { volumePrefix?: str
     if (prefix && s.startsWith(prefix)) s = s.slice(prefix.length).trim();
   }
   return s || original;
+}
+
+const CN_DIGIT_CHARS = '零一二三四五六七八九';
+const CN_UNIT_CHARS = ['', '十', '百', '千'];
+
+/** 正整数转中文数字（1→一、12→十二、105→一百零五），一万及以上原样返回阿拉伯数字 */
+export function chineseNumeral(n: number): string {
+  if (!Number.isInteger(n) || n < 0 || n >= 10000) return String(n);
+  if (n === 0) return CN_DIGIT_CHARS[0];
+  const digits = String(n).split('').map(Number);
+  let out = '';
+  let zero = false;
+  digits.forEach((d, i) => {
+    if (d === 0) { zero = true; return; }
+    if (zero && out) out += CN_DIGIT_CHARS[0];
+    zero = false;
+    out += CN_DIGIT_CHARS[d] + CN_UNIT_CHARS[digits.length - 1 - i];
+  });
+  // 十几：「一十二」写作「十二」
+  return n >= 10 && n < 20 ? out.slice(1) : out;
+}
+
+/** 统一的卷标题：「第N卷 卷名」，无卷名时「第N卷」 */
+export function formatVolumeTitle(n: number, name: string): string {
+  return `第${chineseNumeral(n)}卷${name ? ` ${name}` : ''}`;
 }
 
 interface GroupEntry {
@@ -202,6 +228,115 @@ function inferGroups(candidates: Candidate[], labels: Label[], dropLines: Set<nu
   return entries;
 }
 
+const BRACKET_PAIRS: [string, string][] = [['（', '）'], ['(', ')'], ['[', ']'], ['【', '】'], ['［', '］']];
+const EDGE_RE = /^(?:(?![()（）[\]【】［］])[\s\p{P}\p{S}])+|(?:(?![()（）[\]【】［］])[\s\p{P}\p{S}])+$/gu;
+
+/** 去掉首尾的空白、分隔符、书名号和引号（中间的保留）；成对括号保留，只去掉没有配对的首开括号 / 尾闭括号 */
+export function trimTitleEdge(text: string): string {
+  let t = text;
+  for (;;) {
+    const before = t;
+    t = t.replace(EDGE_RE, '');
+    const last = t.slice(-1);
+    const closer = BRACKET_PAIRS.find(([, c]) => c === last);
+    if (closer && !t.slice(0, -1).includes(closer[0])) t = t.slice(0, -1);
+    const first = t.charAt(0);
+    const opener = BRACKET_PAIRS.find(([o]) => o === first);
+    if (opener && !t.slice(1).includes(opener[1])) t = t.slice(1);
+    if (t === before) return t;
+  }
+}
+
+/**
+ * 保底（无定卷结果）：统一 inferGroups 得出的卷标题为「第N卷 卷名」。
+ * 只统一行首是「第Y卷」的卷（编号取 Y）和推断出的卷（无编号时取同部上一卷编号 + 1，部内首卷为 1，遇部重新数）；
+ * 其余卷行（如「卷一 潜龙在渊」「番外篇」）保留原标题、不占卷号。卷名取编号之后的部分，只去掉首尾空白与标点
+ */
+function unifyVolumeTitles(entries: GroupEntry[]): GroupEntry[] {
+  let prevNo = 0;
+  return entries.map(e => {
+    if (e.type === 'part') prevNo = 0;
+    if (e.type !== 'volume') return e;
+    const m = e.title.match(VOLUME_START_RE);
+    const parsed = m ? numValue(m[1]) : NaN;
+    if (Number.isNaN(parsed) && (m || !e.synthetic)) return e;
+    const n = Number.isNaN(parsed) ? prevNo + 1 : parsed;
+    prevNo = n;
+    const rest = m ? e.title.slice(m.index! + m[0].length) : e.title;
+    return { ...e, title: formatVolumeTitle(n, trimTitleEdge(rest)) };
+  });
+}
+
+/**
+ * 按定卷结果重写标签（返回新数组，不改调用方的 labels）：
+ * plan 起点行带章号（或原本就是章）→ 章节行；不带章号 → 独立部 / 卷标题行（标签改为 part / volume）；
+ * 不是起点的部 / 卷行带章号时按章处理，否则回到正文（noise:text）并记 note
+ */
+function applyPlanLabels(candidates: Candidate[], labels: Label[], plan: PlanGroup[], notes: string[]): Label[] {
+  const startTypes = new Map<number, Set<PlanGroup['type']>>();
+  for (const g of plan) {
+    if (!startTypes.has(g.startId)) startTypes.set(g.startId, new Set());
+    startTypes.get(g.startId)!.add(g.type);
+  }
+  return labels.map((l, i): Label => {
+    const c = candidates[i];
+    const types = startTypes.get(i);
+    const hasChapterNo = headingParts(c.text).unit === 'chapter';
+    if (types) {
+      if (l.type === 'chapter') return l;
+      if (hasChapterNo) return { id: l.id, type: 'chapter' };
+      return { id: l.id, type: types.has('volume') ? 'volume' : 'part' };
+    }
+    if (l.type !== 'part' && l.type !== 'volume') return l;
+    if (hasChapterNo) {
+      notes.push(`第 ${c.lineNo + 1} 行不作为分卷标题，已按章节处理：${c.text}`);
+      return { id: l.id, type: 'chapter' };
+    }
+    notes.push(`第 ${c.lineNo + 1} 行不作为分卷标题，已保留为正文：${c.text}`);
+    return { id: l.id, type: 'noise', noiseKind: 'text' };
+  });
+}
+
+/**
+ * 按定卷结果分组（labels 已由 applyPlanLabels 重写）：起点为章节行的部 / 卷是合成条目（放在该章前），
+ * 起点为独立标题行的是普通条目。卷号部内从一数起；独立部行用原文标题，合成部取行首「第X部」，没有时按序编号
+ */
+function planGroups(candidates: Candidate[], labels: Label[], plan: PlanGroup[]): GroupEntry[] {
+  const partStarts = new Set(plan.filter(g => g.type === 'part').map(g => g.startId));
+  const volumeAt = new Map(plan.filter(g => g.type === 'volume').map(g => [g.startId, g] as [number, PlanGroup]));
+  const entries: GroupEntry[] = [];
+  let partCount = 0;
+  let volumeNo = 0;
+  candidates.forEach((c, i) => {
+    const l = labels[i];
+    if (!isStructural(l)) return;
+    const text = c.text.trim();
+    const pm = text.match(PART_PREFIX_RE);
+    if (partStarts.has(i)) {
+      partCount++;
+      volumeNo = 0;
+      // 独立部行用原文标题；合成部（如合并行「第一部第一卷《精绝古城》」）取行首「第X部」，没有时按序编号
+      const title = l.type === 'part' ? displayTitle(text, {}) : pm ? pm[0].replace(/\s+/g, '') : `第${chineseNumeral(partCount)}部`;
+      entries.push({ type: 'part', title, idx: i, synthetic: l.type !== 'part' });
+    }
+    const volume = volumeAt.get(i);
+    if (volume) {
+      volumeNo++;
+      entries.push({ type: 'volume', title: formatVolumeTitle(volumeNo, volume.name), idx: i, synthetic: l.type !== 'volume' });
+    }
+    if (l.type === 'chapter') {
+      const vm = text.match(VOLUME_PREFIX_RE);
+      entries.push({
+        type: 'chapter',
+        title: displayTitle(text, { partPrefix: pm ? pm[0] : undefined, volumePrefix: vm ? vm[1].trim() : undefined }),
+        idx: i,
+        synthetic: false,
+      });
+    }
+  });
+  return entries;
+}
+
 /**
  * 标题行（候选下标 idx）到下一个标题行之间有没有正文：
  * 非候选正文行（计在 bodyChars 里）或未被去掉的候选行都算正文。headIdx 为各标题行候选下标（按原文顺序）
@@ -249,10 +384,16 @@ function placeVolumePrefaces(
   return out;
 }
 
-/** 由判定结果生成章节结构。labels 与 candidates 下标对齐 */
-export function buildStructure(candidates: Candidate[], labels: Label[], fileSize: number): OrgStructure {
+/**
+ * 由判定结果生成章节结构。labels 与 candidates 下标对齐。
+ * plan：校验通过的全书定卷结果，有时分组完全由它决定；没有（null / undefined）时按 inferGroups 分组并统一卷标题样式
+ */
+export function buildStructure(
+  candidates: Candidate[], rawLabels: Label[], fileSize: number, plan?: PlanGroup[] | null,
+): OrgStructure {
   const dropLines = new Set<number>();
   const notes: string[] = [];
+  const labels = plan ? applyPlanLabels(candidates, rawLabels, plan, notes) : rawLabels;
   // 最近的部 / 卷 / 章标题行
   let prevHeading: Candidate | null = null;
   for (let i = 0; i < candidates.length; i++) {
@@ -270,7 +411,9 @@ export function buildStructure(candidates: Candidate[], labels: Label[], fileSiz
     }
   }
 
-  const grouped = inferGroups(candidates, labels, dropLines, notes);
+  const grouped = plan
+    ? planGroups(candidates, labels, plan)
+    : unifyVolumeTitles(inferGroups(candidates, labels, dropLines, notes));
   // 各标题行候选下标，按原文顺序（卷前言归位后输出顺序会变，字节区间仍按原文位置算）
   const headIdx = grouped.filter(e => !e.synthetic).map(e => e.idx);
   const entries = placeVolumePrefaces(grouped, candidates, labels, dropLines, headIdx, notes);

@@ -217,10 +217,10 @@ describe('writeOrganizedEpub', () => {
     const { chapters, bodies } = await readBack(res.filePath);
     expect(chapters.map(c => [c.title, c.level ?? 0])).toEqual([
       ['第一部', 0],
-      ['第一卷《精绝古城》', 1],
+      ['第一卷 精绝古城', 1],
       ['第一章 牛心山', 2],
       ['第二章 古墓', 2],
-      ['第二卷《龙岭迷窟》', 1],
+      ['第二卷 龙岭迷窟', 1],
       ['第三章 盗洞', 2],
     ]);
     expect(bodies).toEqual([[], [], ['正文A'], ['正文B'], [], ['正文C']]);
@@ -243,7 +243,7 @@ describe('writeOrganizedEpub', () => {
       ['第三卷 怒晴湘西', 0],
       ['第三卷 怒晴湘西 前言', 1],
       ['第一章 琉璃厂', 1],
-      ['云南虫谷', 0],
+      ['第四卷 云南虫谷', 0],
       ['第二章 虫谷', 1],
     ]);
     expect(bodies).toEqual([['书名：鬼吹灯'], [], ['前言正文'], ['正文1'], [], ['正文2']]);

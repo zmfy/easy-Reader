@@ -323,7 +323,8 @@ export type AuditAction =
   | 'opds_enable'
   | 'opds_reset'
   | 'opds_disable'
-  | 'organize_apply';
+  | 'organize_apply'
+  | 'organize_restore';
 
 export interface AuditLog {
   id: string;

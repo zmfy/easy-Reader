@@ -33,6 +33,12 @@ export interface BookDeleteResult {
 }
 
 export const libraryApi = {
+  getRestoreStatus: (id: string) =>
+    http.get<ApiResponse<import('@/types').RestoreStatus>>(`/library/${id}/restore-original`),
+
+  restoreOriginal: (id: string) =>
+    http.post<ApiResponse<import('@/types').RestoreSummary>>(`/library/${id}/restore-original`),
+
   list: (params: LibraryQuery = {}) =>
     http.get<PaginatedResponse<Book>>('/library', { params }),
 

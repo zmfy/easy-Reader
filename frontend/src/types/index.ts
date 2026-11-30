@@ -41,6 +41,23 @@ export interface Book {
   content_mismatch?: string | null
   /** 整理版的原文件在整理之后变过（仅整理版详情返回） */
   organized_stale?: boolean
+  /** 整理版指向的原书 id（仅整理版有值） */
+  organized_from?: string | null
+}
+
+/** 整理版能否恢复原书 */
+export interface RestoreStatus {
+  available: boolean
+  reason?: string
+  originalId?: string
+  originalTitle?: string
+}
+
+/** 恢复原书后迁回的数据量 */
+export interface RestoreSummary {
+  originalId: string
+  migrated: { progress: number; bookmarks: number; shelf: number; history: number; prefs: number }
+  warnings: string[]
 }
 
 /** 阅读历史一项：最近打开的在前，附阅读进度 */
@@ -242,13 +259,18 @@ export interface ScanBatch {
   organize_title?: string | null
 }
 
+/** 读者对某本书的偏好 */
+export interface ReaderBookPrefs {
+  tocChaptersOnly: boolean
+}
+
 /** TXT 目录 AI 整理任务（notes 只有管理员能看到；requested_by 只有管理员和发起人本人能看到） */
 export interface OrganizeJob {
   id: string
   book_id: string
   requested_by?: string
-  status: 'pending' | 'running' | 'review' | 'failed' | 'done'
-  phase: 'candidates' | 'judging' | 'writing' | null
+  status: 'pending' | 'running' | 'review' | 'failed' | 'done' | 'restored'
+  phase: 'candidates' | 'judging' | 'volumes' | 'writing' | null
   batches_done: number
   batches_total: number
   candidate_count: number

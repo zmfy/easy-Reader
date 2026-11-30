@@ -11,6 +11,7 @@ function makeDb() {
     CREATE TABLE reading_progress (id TEXT, user_id TEXT, book_id TEXT);
     CREATE TABLE reading_history (user_id TEXT, book_id TEXT, opened_at TEXT);
     CREATE TABLE bookmarks (id TEXT, user_id TEXT, book_id TEXT);
+    CREATE TABLE reader_book_prefs (user_id TEXT, book_id TEXT, toc_chapters_only INTEGER);
     CREATE TABLE opds_credentials (user_id TEXT PRIMARY KEY, password_hash TEXT);
     CREATE TABLE book_chapter_overrides (book_id TEXT, chapter_index INTEGER);
     CREATE TABLE ai_suggestions (book_id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, batch_no INTEGER, apply_job_id TEXT);
@@ -27,6 +28,7 @@ function makeDb() {
     d.prepare('INSERT INTO bookmarks VALUES (?, ?, ?)').run(`${u}${b}`, u, b);
     d.prepare('INSERT INTO highlights VALUES (?, ?, ?)').run(`${u}${b}`, u, b);
     d.prepare('INSERT INTO mind_nodes VALUES (?, ?, ?)').run(`${u}${b}`, u, b);
+    d.prepare('INSERT INTO reader_book_prefs VALUES (?, ?, 1)').run(u, b);
   }
   for (const b of ['b1', 'b2', 'b3']) {
     d.prepare('INSERT INTO book_chapter_overrides VALUES (?, 0)').run(b);
@@ -45,7 +47,7 @@ describe('deleteBookRelations', () => {
   it('removes every per-book row for the given books only', () => {
     const d = makeDb();
     deleteBookRelations(d, ['b1', 'b2']);
-    for (const t of ['shelf', 'reading_progress', 'bookmarks', 'book_chapter_overrides', 'book_ai_metadata', 'ai_recaps', 'highlights', 'mind_nodes', 'ai_expansions']) {
+    for (const t of ['shelf', 'reading_progress', 'bookmarks', 'reader_book_prefs', 'book_chapter_overrides', 'book_ai_metadata', 'ai_recaps', 'highlights', 'mind_nodes', 'ai_expansions']) {
       expect(count(d, t, "book_id IN ('b1','b2')")).toBe(0);
       expect(count(d, t, "book_id = 'b3'")).toBeGreaterThan(0);
     }
@@ -77,7 +79,7 @@ describe('deleteUserData', () => {
   it("removes the user's shelf, progress, bookmarks and reader prefs only", () => {
     const d = makeDb();
     deleteUserData(d, 'u1');
-    for (const t of ['shelf', 'reading_progress', 'bookmarks', 'highlights', 'mind_nodes']) {
+    for (const t of ['shelf', 'reading_progress', 'bookmarks', 'reader_book_prefs', 'highlights', 'mind_nodes']) {
       expect(count(d, t, "user_id = 'u1'")).toBe(0);
       expect(count(d, t, "user_id = 'u2'")).toBe(2);
     }

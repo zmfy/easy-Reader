@@ -77,7 +77,7 @@ function errorMessage(e: unknown): string {
  * 调一次 AI；网络错误等临时失败按 judgeRetry.delaysMs 的间隔在同一批内重试，不计入 InvalidBatch 的两次尝试。
  * 重试用尽抛 AiCallFailed；配置类错误直接抛出。
  */
-async function chatWithRetry(prompt: string, db: Database.Database): Promise<string> {
+export async function chatWithRetry(prompt: string, db: Database.Database): Promise<string> {
   for (let retry = 0; ; retry++) {
     try {
       return await aiManager.chat(prompt, db);

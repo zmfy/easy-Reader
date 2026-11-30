@@ -14,10 +14,15 @@ fs.mkdirSync(path.join(process.env.DATA_DIR, 'covers'), { recursive: true });
 let mockAiConfigured = true;
 let mockFail = false;
 let mockChatCalls = 0;
+let mockVolumeFail = false;
 jest.mock('../../../src/ai/ai-manager', () => ({
   isAiConfigured: () => mockAiConfigured,
   aiManager: {
     chat: async (prompt: string) => {
+      if (prompt.includes('全书目录提纲')) {
+        if (mockVolumeFail) throw new Error('定卷请求失败');
+        return JSON.stringify({ groups: [] });
+      }
       mockChatCalls++;
       if (mockFail) return '不是 JSON';
       const labels = [...prompt.matchAll(/^#(\d+)\t([^\t]+)\t/gm)].map(m => (
@@ -81,6 +86,7 @@ let job = require('../../../src/services/txt-organize/job') as typeof import('..
 /* eslint-enable @typescript-eslint/no-var-requires */
 
 const { saveCoverFile } = require('../../../src/utils/cover') as typeof import('../../../src/utils/cover');
+const { judgeRetry } = require('../../../src/services/txt-organize/judge') as typeof import('../../../src/services/txt-organize/judge');
 const BOOKS = process.env.BOOKS_DIR!;
 const COVERS = path.join(process.env.DATA_DIR!, 'covers');
 const ORGANIZED = path.join(process.env.DATA_DIR!, 'organized');
@@ -131,6 +137,7 @@ beforeEach(() => {
   mockAiConfigured = true;
   mockFail = false;
   mockChatCalls = 0;
+  mockVolumeFail = false;
   mockWriteFail = false;
   mockTouchSource = false;
   mockCleanupThrow = false;
@@ -155,7 +162,7 @@ it('成功：生成 pending_review 的整理版、organize 批次和审核项，
   expect(done).toMatchObject({
     id: created.id, status: 'review', batches_done: 1, batches_total: 1, candidate_count: 4, error: null,
   });
-  expect(done.notes).toEqual(['第二章疑似缺字']);
+  expect(done.notes).toEqual(['第二章疑似缺字', '全书定卷：AI 判断全书不分卷']);
   expect(getJob(created.id)).toMatchObject({ src_size: fs.statSync(src).size, src_mtime: fs.statSync(src).mtimeMs });
   expect(done.finished_at).toBeTruthy();
 
@@ -198,7 +205,7 @@ it('成功：生成 pending_review 的整理版、organize 批次和审核项，
       book_id: org.id, title: '测试书（整理版）', file_path: org.file_path, chapter_count: 4,
       toc: [{ title: '前言', level: 0 }, { title: '第一章 开端', level: 0 }, { title: '第二章 发展', level: 0 }, { title: '第三章 结局', level: 0 }],
     },
-    notes: ['第二章疑似缺字'],
+    notes: ['第二章疑似缺字', '全书定卷：AI 判断全书不分卷'],
     batches: 1,
     candidate_count: 4,
     requested_by: { user_id: 'u-reader', username: 'reader' },
@@ -281,6 +288,26 @@ it('AI 两次都失败 → 任务 failed，无新书、无批次、无文件', a
   // 失败后可以再发起（新任务）
   mockFail = false;
   expect(job.requestOrganize('b7', READER).id).not.toBe(created.id);
+});
+
+it('整理任务会跑全书定卷并记入 notes', async () => {
+  addBook('b20');
+  const created = job.requestOrganize('b20', ADMIN);
+  await waitStatus(created.id, 'review');
+  expect(String(getJob(created.id)!.notes)).toContain('全书定卷');
+});
+
+it('全书定卷失败 → 退回逐批结果，任务照常 review', async () => {
+  addBook('b21');
+  mockVolumeFail = true;
+  const realDelays = judgeRetry.delaysMs;
+  judgeRetry.delaysMs = [0, 0, 0];
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  const created = job.requestOrganize('b21', ADMIN);
+  await waitStatus(created.id, 'review');
+  expect(String(getJob(created.id)!.notes)).toContain('全书定卷未采用');
+  judgeRetry.delaysMs = realDelays;
+  warn.mockRestore();
 });
 
 it('封面复制之后失败 → 删除复制的封面和文件', async () => {

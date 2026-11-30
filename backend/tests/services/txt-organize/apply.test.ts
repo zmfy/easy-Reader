@@ -219,7 +219,7 @@ beforeEach(() => {
   db.exec(`
     DELETE FROM txt_organize_jobs; DELETE FROM txt_organize_chapter_map; DELETE FROM txt_organize_rejections;
     DELETE FROM scan_batch_items; DELETE FROM scan_batches; DELETE FROM scan_tasks; DELETE FROM books;
-    DELETE FROM reading_progress; DELETE FROM bookmarks; DELETE FROM shelf; DELETE FROM reading_history;
+    DELETE FROM reading_progress; DELETE FROM bookmarks; DELETE FROM shelf; DELETE FROM reading_history; DELETE FROM reader_book_prefs;
     DELETE FROM book_ai_metadata; DELETE FROM ai_recaps; DELETE FROM ai_suggestions; DELETE FROM book_chapter_overrides;
     DELETE FROM scan_skipped_files; DELETE FROM audit_log; DELETE FROM highlights; DELETE FROM mind_nodes;
   `);
@@ -469,6 +469,20 @@ describe('applyOrganizeDecision', () => {
     expect(rowsOf('reading_history', fx.orgId).map(r => [r.user_id, r.opened_at]))
       .toEqual([['u1', '2026-11-20 10:00:00'], ['u2', '2026-11-20 10:00:00']]);
     for (const t of ['reading_progress', 'shelf', 'reading_history']) expect(rowsOf(t, fx.origId)).toEqual([]);
+  });
+
+  it('目录「只看章节」设置：原书记录迁到整理版；整理版已有该用户记录时保留整理版的', async () => {
+    const fx = await makeOrganized();
+    addReaderData(fx.origId);
+    const pref = db.prepare('INSERT INTO reader_book_prefs (user_id, book_id, toc_chapters_only) VALUES (?, ?, ?)');
+    pref.run('u1', fx.origId, 1);
+    pref.run('u2', fx.origId, 1);
+    pref.run('u2', fx.orgId, 0);
+
+    const summary = await applyOrganizeDecision({ payload: fx.payload }, 'keep_new_hide_old', 'admin1', db);
+    expect(summary.migrated).toEqual({ progress: 2, bookmarks: 3, shelf: 2, history: 2, highlights: 0, mind_nodes: 0 });
+    expect(rowsOf('reader_book_prefs', fx.orgId).map(r => [r.user_id, r.toc_chapters_only])).toEqual([['u1', 1], ['u2', 0]]);
+    expect(rowsOf('reader_book_prefs', fx.origId)).toEqual([]);
   });
 
   it.each(['keep_new_hide_old', 'keep_new_delete_record', 'keep_new_delete_file'] as const)(

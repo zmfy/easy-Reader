@@ -91,6 +91,23 @@
                         AI 填充
                       </el-button>
                     </el-tooltip>
+                    <el-tooltip
+                      v-if="!editing && book.organized_from && restoreStatus"
+                      placement="top"
+                      :disabled="restoreStatus.available"
+                      :content="restoreStatus.reason"
+                    >
+                      <span>
+                        <el-button
+                          :disabled="!restoreStatus.available"
+                          :loading="restoring"
+                          @click="handleRestore"
+                        >
+                          <IconRestore v-if="!restoring" :size="16" :stroke-width="1.75" />
+                          恢复原书
+                        </el-button>
+                      </span>
+                    </el-tooltip>
                     <el-button v-if="!editing" type="danger" plain :loading="deleting" @click="handleDelete">
                       <IconTrash v-if="!deleting" :size="16" :stroke-width="1.75" />
                       删除
@@ -215,7 +232,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { IconChevronLeft, IconPlayerPlay, IconPlus, IconCheck, IconWand, IconLock, IconTrash } from '@tabler/icons-vue'
+import { IconChevronLeft, IconPlayerPlay, IconPlus, IconCheck, IconWand, IconLock, IconTrash, IconRestore } from '@tabler/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { IconNotebook, IconSitemap } from '@tabler/icons-vue'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
@@ -231,7 +248,7 @@ import { categoryLabel, toCategoryOptions, type CategoryOption } from '@/utils/c
 import { parseContentMismatch } from '@/utils/ai-suggestions'
 import { settingsApi } from '@/api/settings'
 import { useAuthStore } from '@/stores/auth'
-import type { AiFillPreview, Book, LookupStep, BookAiMetadata, ReadingProgress } from '@/types'
+import type { AiFillPreview, Book, RestoreStatus, LookupStep, BookAiMetadata, ReadingProgress } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -303,6 +320,35 @@ const editedFieldsList = computed<string[]>(() => {
   } catch { return [] }
 })
 
+const restoreStatus = ref<RestoreStatus | null>(null)
+const restoring = ref(false)
+
+async function handleRestore() {
+  if (!book.value || !restoreStatus.value?.available) return
+  const st = restoreStatus.value
+  try {
+    await ElMessageBox.confirm(
+      `恢复原书《${st.originalTitle}》？\n\n整理版将被删除，读者的阅读进度、书签、书架和阅读历史迁回原书，原文件不变。`,
+      '恢复原书',
+      { type: 'warning', confirmButtonText: '恢复原书', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  restoring.value = true
+  try {
+    const resp = await libraryApi.restoreOriginal(book.value.id)
+    const r = resp.data.data
+    if (!r) return
+    const m = r.migrated
+    ElMessage.success(`已恢复原书：迁回进度 ${m.progress} 条、书签 ${m.bookmarks} 条、书架 ${m.shelf} 条、阅读历史 ${m.history} 条${m.prefs > 0 ? `、只看章节设置 ${m.prefs} 条` : ''}`)
+    if (r.warnings?.length) ElMessage.warning('整理版文件清理时有问题：' + r.warnings.join('；'))
+    router.replace('/book/' + r.originalId)
+  } catch (err) {
+    ElMessage.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || '恢复原书失败')
+  } finally {
+    restoring.value = false
+  }
+}
+
 const deleting = ref(false)
 
 async function handleDelete() {
@@ -358,6 +404,12 @@ async function fetchBook() {
         const s = await settingsApi.getAiStatus()
         aiConfigured.value = !!s.data.data?.configured
       } catch { aiConfigured.value = false }
+    }
+
+    // 整理版：管理员才加载「恢复原书」状态
+    restoreStatus.value = null
+    if (authStore.isAdmin && book.value?.organized_from) {
+      restoreStatus.value = (await libraryApi.getRestoreStatus(id).catch(() => null))?.data.data ?? null
     }
 
     // Resolve "similar works" titles to in-library book ids so the UI can link
