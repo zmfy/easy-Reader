@@ -301,6 +301,13 @@ function migrateReaderData(
     m.history++;
   }
 
+  // 目录「只看章节」设置：原书记录迁到整理版；整理版已有该用户记录时保留整理版的，删原书的（不计入 migrated）
+  db.prepare(
+    `DELETE FROM reader_book_prefs WHERE book_id = ?
+     AND user_id IN (SELECT user_id FROM reader_book_prefs WHERE book_id = ?)`
+  ).run(origId, orgId);
+  db.prepare('UPDATE reader_book_prefs SET book_id = ? WHERE book_id = ?').run(orgId, origId);
+
   // 整理版就是同一本书：入库时只带了书名 / 作者 / 简介 / 分类 / 封面，其余书目信息和 AI 填充状态照原书补上
   // （系列也继承；hide_old 时原书已是副本，系列里不重复显示）。AI 填充状态一并复制，免得批量填充又去处理整理版
   const inherited = INHERITED_COLUMNS.join(', ');

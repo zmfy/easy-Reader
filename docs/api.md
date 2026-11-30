@@ -598,6 +598,24 @@ TXT 的目录识别不准时，可以请 AI 重新整理：AI 只判断哪些行
 
 保存时书若在书架中，书架的「最近阅读」时间也会更新。
 
+### GET /api/v1/reader/:bookId/prefs
+
+本书的阅读设置，按用户、按书保存，多设备同步。目前只有目录是否「只看章节」（不按卷分组）：
+
+```json
+{ "tocChaptersOnly": false }
+```
+
+没设置过时为 `false`。书不存在（或无权查看）返回 404。
+
+### PUT /api/v1/reader/:bookId/prefs
+
+```json
+{ "tocChaptersOnly": true }
+```
+
+`tocChaptersOnly` 必填，布尔值，否则返回 422。成功返回保存后的同样结构。
+
 ## 8. 书签
 
 每本书最多保留最近的 10 个书签，超出时自动删除最早的。

@@ -371,6 +371,25 @@ router.post('/:bookId/tts', authMiddleware, async (req: Request, res: Response) 
   }
 });
 
+// GET /api/reader/:bookId/prefs — 本书的阅读设置（按用户 × 书保存，多设备同步）；没设置过 → 默认值
+router.get('/:bookId/prefs', authMiddleware, (req: Request, res: Response) => {
+  if (!findReadableBook(req.params.bookId, req, res)) return;
+  const row = getDb().prepare('SELECT toc_chapters_only FROM reader_book_prefs WHERE user_id = ? AND book_id = ?').get(req.user!.userId, req.params.bookId) as { toc_chapters_only: number } | undefined;
+  successResponse(res, { tocChaptersOnly: row?.toc_chapters_only === 1 });
+});
+
+// PUT /api/reader/:bookId/prefs
+router.put('/:bookId/prefs', authMiddleware, (req: Request, res: Response) => {
+  const parsed = z.object({ tocChaptersOnly: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '参数校验失败'); return; }
+  if (!findReadableBook(req.params.bookId, req, res)) return;
+  getDb().prepare(
+    `INSERT INTO reader_book_prefs (user_id, book_id, toc_chapters_only) VALUES (?, ?, ?)
+     ON CONFLICT(user_id, book_id) DO UPDATE SET toc_chapters_only = excluded.toc_chapters_only, updated_at = CURRENT_TIMESTAMP`
+  ).run(req.user!.userId, req.params.bookId, parsed.data.tocChaptersOnly ? 1 : 0);
+  successResponse(res, { tocChaptersOnly: parsed.data.tocChaptersOnly });
+});
+
 // GET /api/reader/:bookId/bookmarks
 router.get('/:bookId/bookmarks', authMiddleware, (req: Request, res: Response) => {
   const db = getDb();

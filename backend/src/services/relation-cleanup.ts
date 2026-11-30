@@ -4,10 +4,10 @@ import { removeOpdsCache } from './opds-download';
 
 // Tables holding per-book data keyed by book_id. manual_overrides (admin
 // decisions) and audit_log (audit trail) are intentionally kept.
-const BOOK_RELATION_TABLES = ['shelf', 'reading_progress', 'reading_history', 'bookmarks', 'book_chapter_overrides', 'book_ai_metadata', 'ai_recaps', 'ai_suggestions'];
+const BOOK_RELATION_TABLES = ['shelf', 'reading_progress', 'reading_history', 'bookmarks', 'reader_book_prefs', 'book_chapter_overrides', 'book_ai_metadata', 'ai_recaps', 'ai_suggestions'];
 
 // Tables holding per-user reading data keyed by user_id.
-const USER_RELATION_TABLES = ['shelf', 'reading_progress', 'reading_history', 'bookmarks', 'opds_credentials'];
+const USER_RELATION_TABLES = ['shelf', 'reading_progress', 'reading_history', 'bookmarks', 'reader_book_prefs', 'opds_credentials'];
 
 /** Delete all rows that reference the given books. Call inside the caller's transaction. */
 export function deleteBookRelations(db: Database.Database, bookIds: string[]): void {
