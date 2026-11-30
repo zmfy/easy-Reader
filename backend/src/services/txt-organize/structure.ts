@@ -228,9 +228,13 @@ function inferGroups(candidates: Candidate[], labels: Label[], dropLines: Set<nu
   return entries;
 }
 
+/** 去掉首尾的空白、书名号和标点（中间的保留） */
+const TITLE_EDGE_RE = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
+
 /**
  * 保底（无定卷结果）：统一 inferGroups 得出的卷标题为「第N卷 卷名」。
- * 编号取标题行首「第Y卷」，没有时取同部上一卷编号 + 1（部内首卷为 1，遇部重新数）；卷名取编号之后去掉标点的部分
+ * 只统一行首是「第Y卷」的卷（编号取 Y）和推断出的卷（无编号时取同部上一卷编号 + 1，部内首卷为 1，遇部重新数）；
+ * 其余卷行（如「卷一 潜龙在渊」「番外篇」）保留原标题、不占卷号。卷名取编号之后的部分，只去掉首尾空白与标点
  */
 function unifyVolumeTitles(entries: GroupEntry[]): GroupEntry[] {
   let prevNo = 0;
@@ -239,9 +243,11 @@ function unifyVolumeTitles(entries: GroupEntry[]): GroupEntry[] {
     if (e.type !== 'volume') return e;
     const m = e.title.match(VOLUME_START_RE);
     const parsed = m ? numValue(m[1]) : NaN;
+    if (Number.isNaN(parsed) && (m || !e.synthetic)) return e;
     const n = Number.isNaN(parsed) ? prevNo + 1 : parsed;
     prevNo = n;
-    return { ...e, title: formatVolumeTitle(n, headingParts(e.title).name) };
+    const rest = m ? e.title.slice(m.index! + m[0].length) : e.title;
+    return { ...e, title: formatVolumeTitle(n, rest.replace(TITLE_EDGE_RE, '')) };
   });
 }
 
@@ -266,7 +272,10 @@ function applyPlanLabels(candidates: Candidate[], labels: Label[], plan: PlanGro
       return { id: l.id, type: types.has('volume') ? 'volume' : 'part' };
     }
     if (l.type !== 'part' && l.type !== 'volume') return l;
-    if (hasChapterNo) return { id: l.id, type: 'chapter' };
+    if (hasChapterNo) {
+      notes.push(`第 ${c.lineNo + 1} 行不作为分卷标题，已按章节处理：${c.text}`);
+      return { id: l.id, type: 'chapter' };
+    }
     notes.push(`第 ${c.lineNo + 1} 行不作为分卷标题，已保留为正文：${c.text}`);
     return { id: l.id, type: 'noise', noiseKind: 'text' };
   });
@@ -274,7 +283,7 @@ function applyPlanLabels(candidates: Candidate[], labels: Label[], plan: PlanGro
 
 /**
  * 按定卷结果分组（labels 已由 applyPlanLabels 重写）：起点为章节行的部 / 卷是合成条目（放在该章前），
- * 起点为独立标题行的是普通条目。卷号部内从一数起；部标题取行首「第X部」，没有时独立部行用原文、合成部按序编号
+ * 起点为独立标题行的是普通条目。卷号部内从一数起；独立部行用原文标题，合成部取行首「第X部」，没有时按序编号
  */
 function planGroups(candidates: Candidate[], labels: Label[], plan: PlanGroup[]): GroupEntry[] {
   const partStarts = new Set(plan.filter(g => g.type === 'part').map(g => g.startId));
@@ -290,7 +299,8 @@ function planGroups(candidates: Candidate[], labels: Label[], plan: PlanGroup[])
     if (partStarts.has(i)) {
       partCount++;
       volumeNo = 0;
-      const title = pm ? pm[0].replace(/\s+/g, '') : l.type === 'part' ? displayTitle(text, {}) : `第${chineseNumeral(partCount)}部`;
+      // 独立部行用原文标题；合成部（如合并行「第一部第一卷《精绝古城》」）取行首「第X部」，没有时按序编号
+      const title = l.type === 'part' ? displayTitle(text, {}) : pm ? pm[0].replace(/\s+/g, '') : `第${chineseNumeral(partCount)}部`;
       entries.push({ type: 'part', title, idx: i, synthetic: l.type !== 'part' });
     }
     const volume = volumeAt.get(i);
