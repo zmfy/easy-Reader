@@ -162,7 +162,7 @@ it('成功：生成 pending_review 的整理版、organize 批次和审核项，
   expect(done).toMatchObject({
     id: created.id, status: 'review', batches_done: 1, batches_total: 1, candidate_count: 4, error: null,
   });
-  expect(done.notes).toEqual(['第二章疑似缺字', '全书定卷：AI 定出 0 部 0 卷']);
+  expect(done.notes).toEqual(['第二章疑似缺字', '全书定卷：AI 判断全书不分卷']);
   expect(getJob(created.id)).toMatchObject({ src_size: fs.statSync(src).size, src_mtime: fs.statSync(src).mtimeMs });
   expect(done.finished_at).toBeTruthy();
 
@@ -205,7 +205,7 @@ it('成功：生成 pending_review 的整理版、organize 批次和审核项，
       book_id: org.id, title: '测试书（整理版）', file_path: org.file_path, chapter_count: 4,
       toc: [{ title: '前言', level: 0 }, { title: '第一章 开端', level: 0 }, { title: '第二章 发展', level: 0 }, { title: '第三章 结局', level: 0 }],
     },
-    notes: ['第二章疑似缺字', '全书定卷：AI 定出 0 部 0 卷'],
+    notes: ['第二章疑似缺字', '全书定卷：AI 判断全书不分卷'],
     batches: 1,
     candidate_count: 4,
     requested_by: { user_id: 'u-reader', username: 'reader' },

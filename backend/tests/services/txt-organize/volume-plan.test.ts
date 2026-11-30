@@ -103,6 +103,35 @@ describe('validatePlan', () => {
     expect(r.groups[0].name).toBe('');
     const r2 = validatePlan(J([{ type: 'volume', startId: 0, name: '正文卷' }]), candidates, labels, outline) as { groups: { name: string }[] };
     expect(r2.groups[0].name).toBe('');
+    const w = build([['作品相关', 'volume'], ['第一章 a', 'chapter']]);
+    const r3 = validatePlan(J([{ type: 'volume', startId: 0, name: '作品相关' }]), w.candidates, w.labels, w.outline) as { groups: { name: string }[] };
+    expect(r3.groups[0].name).toBe('');
+  });
+
+  it('keeps paired brackets in name', () => {
+    const { candidates, labels, outline } = build([['第一卷 风起（上）', 'volume'], ['第一章 a', 'chapter']]);
+    const r = validatePlan(J([{ type: 'volume', startId: 0, name: '风起（上）' }]), candidates, labels, outline) as { groups: { name: string }[] };
+    expect(r.groups[0].name).toBe('风起（上）');
+    const b = build([['七玄门风云（一）', 'volume'], ['第一章 a', 'chapter']]);
+    const r2 = validatePlan(J([{ type: 'volume', startId: 0, name: '七玄门风云（一）' }]), b.candidates, b.labels, b.outline) as { groups: { name: string }[] };
+    expect(r2.groups[0].name).toBe('七玄门风云（一）');
+  });
+
+  it('does not treat titles merely containing 完 as end markers', () => {
+    const { candidates, labels, outline } = build([['第三卷 完美落幕', 'volume'], ['第一章 a', 'chapter']]);
+    expect(validatePlan(J([{ type: 'volume', startId: 0, name: '完美落幕' }]), candidates, labels, outline))
+      .toEqual({ groups: [{ type: 'volume', startId: 0, name: '完美落幕' }] });
+    const c = build([['《完美世界》第一章 石村', 'chapter'], ['第五十章 部队完成集结', 'chapter']]);
+    expect(validatePlan(J([{ type: 'volume', startId: 0, name: '' }, { type: 'volume', startId: 1, name: '' }]), c.candidates, c.labels, c.outline))
+      .toEqual({ groups: [{ type: 'volume', startId: 0, name: '' }, { type: 'volume', startId: 1, name: '' }] });
+  });
+
+  it('shifts bracketed end-marker variants', () => {
+    for (const m of ['第二卷(完)', '（第三卷完）', '(第四卷完)']) {
+      const { candidates, labels, outline } = build([['第一卷 甲', 'volume'], ['第一章 a', 'chapter'], [m, 'noise'], ['第二章 b', 'chapter']]);
+      expect(validatePlan(J([{ type: 'volume', startId: 0, name: '' }, { type: 'volume', startId: 2, name: '' }]), candidates, labels, outline))
+        .toEqual({ groups: [{ type: 'volume', startId: 0, name: '' }, { type: 'volume', startId: 3, name: '' }] });
+    }
   });
 
   it('strips book-title marks', () => {

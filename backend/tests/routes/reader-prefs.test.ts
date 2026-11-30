@@ -90,6 +90,7 @@ describe('GET/PUT /api/reader/:bookId/prefs', () => {
   it('invalid body 422', async () => {
     expect((await put({})).status).toBe(422);
     expect((await put({ tocChaptersOnly: 'yes' })).status).toBe(422);
+    expect((await put({}, 'nope')).status).toBe(404);
   });
 
   it('删书 / 删用户后记录消失', async () => {

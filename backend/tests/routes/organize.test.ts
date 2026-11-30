@@ -169,7 +169,7 @@ describe('POST / GET /api/reader/:bookId/organize', () => {
 
     mockUser = ADMIN;
     j = await (await api('/reader/b1/organize')).json();
-    expect(j.data.job.notes).toEqual(['第二章疑似缺字', '全书定卷：AI 定出 0 部 0 卷']);
+    expect(j.data.job.notes).toEqual(['第二章疑似缺字', '全书定卷：AI 判断全书不分卷']);
     expect(j.data.job.requested_by).toBe('u-reader');
 
     // 有拒绝记录时返回拒绝时间

@@ -36,7 +36,7 @@ const isStructural = (l: Label) => l.type === 'part' || l.type === 'volume' || l
 const NUM_RE = /第([零〇一二两三四五六七八九十百千万\d]+)([章节回集卷部])/g;
 
 /** 标题行的编号（最后一个「第N章/节/回/集」，没有时取最后一个「第N卷/部」）和去掉编号后的名称 */
-function headingParts(text: string): { unit: 'chapter' | 'volume' | null; num: number; name: string } {
+export function headingParts(text: string): { unit: 'chapter' | 'volume' | null; num: number; name: string } {
   const s = stripTitlePromo(text.trim())
     .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/\s+/g, '');
@@ -228,8 +228,24 @@ function inferGroups(candidates: Candidate[], labels: Label[], dropLines: Set<nu
   return entries;
 }
 
-/** 去掉首尾的空白、书名号和标点（中间的保留） */
-const TITLE_EDGE_RE = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
+const BRACKET_PAIRS: [string, string][] = [['（', '）'], ['(', ')'], ['[', ']'], ['【', '】'], ['［', '］']];
+const EDGE_RE = /^(?:(?![()（）[\]【】［］])[\s\p{P}\p{S}])+|(?:(?![()（）[\]【】［］])[\s\p{P}\p{S}])+$/gu;
+
+/** 去掉首尾的空白、分隔符、书名号和引号（中间的保留）；成对括号保留，只去掉没有配对的首开括号 / 尾闭括号 */
+export function trimTitleEdge(text: string): string {
+  let t = text;
+  for (;;) {
+    const before = t;
+    t = t.replace(EDGE_RE, '');
+    const last = t.slice(-1);
+    const closer = BRACKET_PAIRS.find(([, c]) => c === last);
+    if (closer && !t.slice(0, -1).includes(closer[0])) t = t.slice(0, -1);
+    const first = t.charAt(0);
+    const opener = BRACKET_PAIRS.find(([o]) => o === first);
+    if (opener && !t.slice(1).includes(opener[1])) t = t.slice(1);
+    if (t === before) return t;
+  }
+}
 
 /**
  * 保底（无定卷结果）：统一 inferGroups 得出的卷标题为「第N卷 卷名」。
@@ -247,7 +263,7 @@ function unifyVolumeTitles(entries: GroupEntry[]): GroupEntry[] {
     const n = Number.isNaN(parsed) ? prevNo + 1 : parsed;
     prevNo = n;
     const rest = m ? e.title.slice(m.index! + m[0].length) : e.title;
-    return { ...e, title: formatVolumeTitle(n, rest.replace(TITLE_EDGE_RE, '')) };
+    return { ...e, title: formatVolumeTitle(n, trimTitleEdge(rest)) };
   });
 }
 

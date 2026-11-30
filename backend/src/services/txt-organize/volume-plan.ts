@@ -3,6 +3,7 @@ import { extractJsonObject } from '../../ai/json-extract';
 import { Candidate } from './candidates';
 import { chatWithRetry, Label } from './judge';
 import { buildOutline, isMarkerLine, Outline } from './outline';
+import { headingParts, trimTitleEdge } from './structure';
 
 export interface PlanGroup { type: 'part' | 'volume'; startId: number; name: string }
 
@@ -21,9 +22,10 @@ export const VOLUME_PLAN_INSTRUCTIONS = `你是中文网络小说 TXT 的目录�
 只返回 JSON，格式：
 {"groups":[{"type":"part","startId":3,"name":""},{"type":"volume","startId":3,"name":"精绝古城"},{"type":"volume","startId":120,"name":"云南虫谷"}],"notes":[]}`;
 
-const TITLE_EDGE_RE = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
 /** 栏目标签，不是卷名 */
 const SECTION_LABELS = ['正文', '正文卷', '作品相关'];
+/** 卷末标记：非章节行、无章节编号，且以「完」结尾（可跟右括号），如「第一卷（完）」「（第三卷完）」 */
+const isEndMarker = (text: string) => isMarkerLine(text) && headingParts(text).unit !== 'chapter' && /完\s*[)）]?\s*$/.test(text.trim());
 const squash = (s: string) => s.replace(/\s+/g, '');
 
 export function validatePlan(
@@ -50,7 +52,7 @@ export function validatePlan(
     let start = startId;
     const text = textOf(start);
     const lab = labelById.get(start)?.type;
-    if (isMarkerLine(text) && text.includes('完')) {
+    if (isEndMarker(text)) {
       // 卷末标记不是新卷的开始：顺延到它之后的第一个章节行
       let next = -1;
       for (let i = start + 1; i < candidates.length; i++) if (isChapter(i)) { next = i; break; }
@@ -77,13 +79,13 @@ export function validatePlan(
 
   // 卷名必须出自起点行或其后前 3 个章节行，否则清空（不影响整体）
   for (const g of groups) {
-    const name = squash(g.name.replace(TITLE_EDGE_RE, ''));
+    const name = squash(trimTitleEdge(g.name));
     if (!name || SECTION_LABELS.includes(name)) { g.name = ''; continue; }
     const sources = [textOf(g.startId)];
     for (let i = g.startId, n = 0; i < candidates.length && n < 3; i++) {
       if (isChapter(i)) { sources.push(textOf(i)); n++; }
     }
-    g.name = sources.some(s => squash(s).includes(name)) ? g.name.replace(TITLE_EDGE_RE, '') : '';
+    g.name = sources.some(s => squash(s).includes(name)) ? trimTitleEdge(g.name) : '';
   }
   return { groups };
 }
@@ -105,7 +107,8 @@ export async function planVolumes(
       if ('groups' in res) {
         const parts = res.groups.filter(g => g.type === 'part').length;
         const volumes = res.groups.length - parts;
-        return { plan: res.groups, notes: [`全书定卷：AI 定出 ${parts} 部 ${volumes} 卷`] };
+        const note = res.groups.length === 0 ? '全书定卷：AI 判断全书不分卷' : `全书定卷：AI 定出 ${parts} 部 ${volumes} 卷`;
+        return { plan: res.groups, notes: [note] };
       }
       reason = res.error;
     }

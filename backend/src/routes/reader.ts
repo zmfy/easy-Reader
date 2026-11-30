@@ -380,9 +380,9 @@ router.get('/:bookId/prefs', authMiddleware, (req: Request, res: Response) => {
 
 // PUT /api/reader/:bookId/prefs
 router.put('/:bookId/prefs', authMiddleware, (req: Request, res: Response) => {
+  if (!findReadableBook(req.params.bookId, req, res)) return;
   const parsed = z.object({ tocChaptersOnly: z.boolean() }).safeParse(req.body);
   if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '参数校验失败'); return; }
-  if (!findReadableBook(req.params.bookId, req, res)) return;
   getDb().prepare(
     `INSERT INTO reader_book_prefs (user_id, book_id, toc_chapters_only) VALUES (?, ?, ?)
      ON CONFLICT(user_id, book_id) DO UPDATE SET toc_chapters_only = excluded.toc_chapters_only, updated_at = CURRENT_TIMESTAMP`

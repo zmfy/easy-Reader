@@ -817,4 +817,11 @@ describe('按全书定卷结果分组', () => {
       '第一卷 风云·再起', '第一章 甲', '番外篇', '第二章 乙', '第二卷 昆仑神宫', '第三章 丙',
     ]);
   });
+
+  it('保底：卷名成对括号保留', async () => {
+    const { structure } = await prepare('第一卷 风起（上）\n第一章 甲\n正文\n第二卷《七玄门风云（一）》\n第二章 乙\n正文\n', {
+      0: { type: 'volume' }, 1: chap(), 3: { type: 'volume' }, 4: chap(),
+    });
+    expect(structure.sections.map(s => s.title)).toEqual(['第一卷 风起（上）', '第一章 甲', '第二卷 七玄门风云（一）', '第二章 乙']);
+  });
 });
