@@ -3,7 +3,7 @@ import { aiManager } from '../../../src/ai/ai-manager';
 import { Candidate } from '../../../src/services/txt-organize/candidates';
 import { judgeRetry, Label, LabelType } from '../../../src/services/txt-organize/judge';
 import { buildOutline } from '../../../src/services/txt-organize/outline';
-import { dropBaselessVolumes, planVolumes, validatePlan, VOLUME_PLAN_INSTRUCTIONS } from '../../../src/services/txt-organize/volume-plan';
+import { dropBaselessVolumes, planVolumes, validateKnownVolumes, validatePlan, VOLUME_PLAN_INSTRUCTIONS } from '../../../src/services/txt-organize/volume-plan';
 
 const db = new Database(':memory:');
 const book = { title: '测试书', author: '某作者' };
@@ -227,5 +227,60 @@ describe('dropBaselessVolumes', () => {
     ]);
     const r = validatePlan(J([{ type: 'volume', startId: 0, name: '甲' }, { type: 'volume', startId: 4, name: '' }]), candidates, labels, outline);
     expect(r).toEqual({ groups: [{ type: 'volume', startId: 0, name: '甲' }] });
+  });
+});
+
+describe('validateKnownVolumes', () => {
+  const jianlai = () => build([
+    ['第一卷 笼中雀', 'volume'], ['第一卷 笼中雀 第一章 惊蛰', 'chapter'], ['第一卷 笼中雀 第二章 开门', 'chapter'],
+    ['第二卷 山水郎', 'volume'], ['第三章 大考', 'chapter'], ['第四章 草灰', 'chapter'], ['第五章  去也！', 'chapter'],
+    ['第六章 重逢', 'chapter'], ['第1章 少年游', 'chapter'], ['第2章 鱼龙变', 'chapter'],
+  ]);
+  const groups = [{ type: 'volume' as const, startId: 0, name: '笼中雀' }, { type: 'volume' as const, startId: 3, name: '山水郎' }];
+  const kv = (name: string, startChapterNo: number, startChapterTitle: string) => ({ name, startChapterNo, startChapterTitle });
+  const good = () => [kv('笼中雀', 1, '惊蛰'), kv('山水郎', 3, '大考'), kv('金错刀', 5, '去也'), kv('番外', 1, '少年游')];
+  const check = (raw: unknown) => { const { candidates, labels } = jianlai(); return validateKnownVolumes(raw, groups, candidates, labels); };
+  const err = (raw: unknown) => (check(raw) as { error: string }).error;
+
+  it('accepts all matching and keeps anchor heading line as start', () => {
+    expect(check(good())).toEqual({ volumes: [
+      { type: 'volume', startId: 0, name: '笼中雀' }, { type: 'volume', startId: 3, name: '山水郎' },
+      { type: 'volume', startId: 6, name: '金错刀' }, { type: 'volume', startId: 8, name: '番外' },
+    ] });
+  });
+
+  it('locates restarted numbering after previous volume', () => {
+    expect((check(good()) as { volumes: Array<{ startId: number }> }).volumes[3].startId).toBe(8);
+  });
+
+  it('title compare ignores spaces and punctuation', () => {
+    expect(check(good())).toHaveProperty('volumes');
+  });
+
+  it('rejects one title mismatch', () => {
+    const raw = good(); raw[2] = kv('金错刀', 5, '去了');
+    const e = err(raw);
+    expect(e).toContain('金错刀');
+    expect(e).toContain('去也');
+  });
+
+  it('rejects missing chapter number', () => {
+    const raw = good(); raw[2] = kv('金错刀', 99, '去也');
+    expect(err(raw)).toContain('找不到');
+  });
+
+  it('rejects anchor disagreement', () => {
+    const raw = good(); raw[1] = kv('山水郎', 4, '草灰');
+    expect(err(raw)).toContain('山水郎');
+  });
+
+  it('rejects anchor missing', () => {
+    expect(err([kv('笼中雀', 1, '惊蛰'), kv('金错刀', 5, '去也')])).toContain('山水郎');
+  });
+
+  it('rejects malformed entries', () => {
+    expect(check('x')).toHaveProperty('error');
+    expect(check([{ name: 1 }])).toHaveProperty('error');
+    expect(check([kv('笼中雀', 1, '惊蛰')])).toHaveProperty('error');
   });
 });

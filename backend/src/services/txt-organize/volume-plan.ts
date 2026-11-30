@@ -135,3 +135,69 @@ export async function planVolumes(
   }
   return { plan: null, notes: [`全书定卷未采用：${reason}`] };
 }
+
+export interface KnownVolume { name: string; startChapterNo: number; startChapterTitle: string }
+
+/** 章名 / 卷名比较用：去掉标点、符号和空白 */
+const titleKey = (s: string) => s.replace(/[\p{P}\p{S}\s]/gu, '');
+
+/**
+ * 核对 AI 凭对本书的了解给出的分卷表：每卷按「起始章号 + 起始章名」在原文里定位（从上一卷起点之后向后找），
+ * 章名须与原文一致；原文已有、有卷名的卷（groups 中的卷）必须在表里从同一章开始且卷名一致。
+ * 任何一卷对不上整张表作废。与原文已有卷对应的卷，起点沿用原文的卷标题行
+ */
+export function validateKnownVolumes(
+  raw: unknown, groups: PlanGroup[], candidates: Candidate[], labels: Label[],
+): { volumes: PlanGroup[] } | { error: string } {
+  if (!Array.isArray(raw)) return { error: 'knownVolumes 不是数组' };
+  if (raw.length < 2) return { error: 'knownVolumes 少于 2 卷' };
+  const isChapter = (id: number) => labels[id]?.type === 'chapter';
+  const known: KnownVolume[] = [];
+  for (const item of raw as Record<string, unknown>[]) {
+    if (!item || typeof item !== 'object' || typeof item.name !== 'string' || !titleKey(item.name)
+      || typeof item.startChapterNo !== 'number' || !Number.isInteger(item.startChapterNo)
+      || typeof item.startChapterTitle !== 'string' || !titleKey(item.startChapterTitle)) {
+      return { error: 'knownVolumes 中有字段缺失或类型不对的项' };
+    }
+    known.push({ name: item.name.trim(), startChapterNo: item.startChapterNo, startChapterTitle: item.startChapterTitle });
+  }
+
+  // 逐卷定位
+  const located: number[] = [];
+  let from = 0;
+  for (const [k, v] of known.entries()) {
+    const label = `第${k + 1}卷《${v.name}》`;
+    const want = titleKey(v.startChapterTitle);
+    let firstSameNo = -1;
+    let hit = -1;
+    for (let i = from; i < candidates.length; i++) {
+      if (!isChapter(i)) continue;
+      const hp = headingParts(candidates[i].text);
+      if (hp.num !== v.startChapterNo) continue;
+      if (firstSameNo < 0) firstSameNo = i;
+      if (titleKey(hp.name) === want) { hit = i; break; }
+    }
+    if (hit < 0) {
+      if (firstSameNo < 0) return { error: `${label}：原文找不到第 ${v.startChapterNo} 章` };
+      return { error: `${label}：原文第 ${v.startChapterNo} 章章名是「${headingParts(candidates[firstSameNo].text).name}」，与 AI 说的「${v.startChapterTitle}」不符` };
+    }
+    located.push(hit);
+    from = hit + 1;
+  }
+
+  // 对照原文已有的卷
+  const volumes: PlanGroup[] = known.map((v, k) => ({ type: 'volume', startId: located[k], name: v.name }));
+  for (const g of groups) {
+    if (g.type !== 'volume' || !g.name) continue;
+    let first = g.startId;
+    while (first < candidates.length && !isChapter(first)) first++;
+    const k = located.indexOf(first);
+    const a = titleKey(g.name);
+    const b = k < 0 ? '' : titleKey(known[k].name);
+    if (k < 0 || !(a.includes(b) || b.includes(a))) {
+      return { error: `原文的《${g.name}》从「${candidates[first]?.text ?? ''}」开始，AI 的表里没有对应的卷` };
+    }
+    volumes[k].startId = g.startId;
+  }
+  return { volumes };
+}
