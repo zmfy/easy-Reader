@@ -43,9 +43,10 @@ async function setup(text: string, labelsByLine: Record<number, L>) {
     const lab = labelsByLine[line.lineNo];
     if (!lab) continue;
     const cid = candidates.length;
+    // 部 / 卷标题行后面直接是章：没有正文（整理版里是只有标题的卷页）
     candidates.push({
       id: cid, lineNo: line.lineNo, byteStart: line.byteStart, byteEnd: line.byteEnd, text: line.text.trim(),
-      bodyChars: 1, bodyLines: 1, prevSnippet: '', nextSnippet: '', ruleHint: 'none',
+      bodyChars: lab.type === 'part' || lab.type === 'volume' ? 0 : 1, bodyLines: 1, prevSnippet: '', nextSnippet: '', ruleHint: 'none',
     });
     labels.push({ id: cid, ...lab });
   }
@@ -127,6 +128,64 @@ describe('PositionMapper', () => {
     expect(await m.mapProgress({ chapterIndex: 3, paragraphIndex: 5, paragraphOffset: 0.4 }))
       .toEqual({ chapterIndex: 3, paragraphIndex: 0, paragraphOffset: 0 });
     expect([0, 1, 2, 3].map(c => m.mapChapter(c))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('maps progress back to same paragraph：整理版 → 原书回到正向换算前的章节和段落', async () => {
+    const { f, id, db } = await setup(TEXT, LABELS);
+    const m = await PositionMapper.create(f, id, db);
+    // 原第 0 章 a2、原第二章 b2（中间隔空行）、原第三章 c5、原第三章标题段
+    for (const x of [
+      { chapterIndex: 0, paragraphIndex: 4, paragraphOffset: 0.9 },
+      { chapterIndex: 1, paragraphIndex: 2, paragraphOffset: 0 },
+      { chapterIndex: 3, paragraphIndex: 5, paragraphOffset: 0.4 },
+      { chapterIndex: 3, paragraphIndex: 0, paragraphOffset: 0 },
+    ]) {
+      expect(await m.mapProgressBack(await m.mapProgress(x))).toEqual(x);
+    }
+    // 整理版第二章并进来的 b3 → 原书被切出来的「第七章」第 1 段
+    expect(await m.mapProgressBack({ chapterIndex: 2, paragraphIndex: 3, paragraphOffset: 0.2 }))
+      .toEqual({ chapterIndex: 2, paragraphIndex: 1, paragraphOffset: 0.2 });
+  });
+
+  it('maps title-only volume page to following text：只有标题的卷页 → 原书卷标题所在章节、段落 0', async () => {
+    // 原书：书名 / 第一卷 起 / 第一章 甲 / 第二章 乙 / 第二卷 承 / 第三章 丙；原书里「第二卷 承」单独成一章（原第 3 章）
+    const text = ['书名：甲乙', '第一卷 起', '第一章 甲', 'x1', 'x2', '第二章 乙', 'y1', '第二卷 承', '第三章 丙', 'z1', 'z2'].join('\r\n');
+    const { f, id, db, chapterMap } = await setup(text, {
+      1: { type: 'volume' }, 2: chap(), 5: chap(), 7: { type: 'volume' }, 8: chap(),
+    });
+    const m = await PositionMapper.create(f, id, db);
+    // 整理版：前言、第一卷、第一章、第二章、第二卷、第三章
+    expect(chapterMap).toHaveLength(6);
+    expect(chapterMap[4].srcEnd).toBe(chapterMap[4].srcStart);
+    expect(await m.mapProgressBack({ chapterIndex: 4, paragraphIndex: 0, paragraphOffset: 0.5 }))
+      .toEqual({ chapterIndex: 3, paragraphIndex: 0, paragraphOffset: 0.5 });
+    // 卷页上越界的段落号也一样
+    expect(await m.mapProgressBack({ chapterIndex: 4, paragraphIndex: 3, paragraphOffset: 0 }))
+      .toEqual({ chapterIndex: 3, paragraphIndex: 0, paragraphOffset: 0 });
+    // 其后的第三章正文
+    expect(await m.mapProgressBack({ chapterIndex: 5, paragraphIndex: 2, paragraphOffset: 0 }))
+      .toEqual({ chapterIndex: 4, paragraphIndex: 2, paragraphOffset: 0 });
+  });
+
+  it('mapChapterBack：整理版章节 → 原书所在章，越界夹紧', async () => {
+    const { f, id, db } = await setup(TEXT, LABELS);
+    const m = await PositionMapper.create(f, id, db);
+    // 整理版：前言、第一章（在原第 0 章里）、第二章（从原第 1 章开始）、第三章
+    expect([0, 1, 2, 3].map(c => m.mapChapterBack(c))).toEqual([0, 0, 1, 3]);
+    expect(m.mapChapterBack(99)).toBe(3);
+    expect(m.mapChapterBack(-1)).toBe(0);
+  });
+
+  it('falls back to proportional when forceProportional：整理版 → 原书按章节比例', async () => {
+    const { f, id, db } = await setup(TEXT, LABELS);
+    db.prepare("UPDATE books SET chapter_count = 8 WHERE id = 'orig'").run();
+    const m = await PositionMapper.create(f, id, db, { forceProportional: true });
+    // 整理版 4 章、原书 8 章
+    expect(await m.mapProgressBack({ chapterIndex: 2, paragraphIndex: 5, paragraphOffset: 0.4 }))
+      .toEqual({ chapterIndex: 4, paragraphIndex: 0, paragraphOffset: 0 });
+    expect(m.mapChapterBack(3)).toBe(6);
+    expect(m.mapChapterBack(99)).toBe(6);
+    expect(m.mapChapterBack(-1)).toBe(0);
   });
 
   it('同一章多次换算只解析一次（按章缓存）', async () => {

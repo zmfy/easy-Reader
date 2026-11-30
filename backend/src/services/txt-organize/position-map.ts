@@ -32,6 +32,8 @@ const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(ma
  * 原文行在整理版里被去掉（标题、duplicate、stray_number）时，取整理版里它前面最近的一段，没有则取第 0 段。
  *
  * 一本书的所有读者一起换算：各章索引第一次用到时才建（只读该章的原文区间），之后缓存。
+ * 反方向（恢复原书时把整理版上的进度 / 书签迁回原书）见 mapProgressBack / mapChapterBack，段落计数规则相同、共用同一套索引缓存。
+ *
  * 原文件不存在 / 解析失败时退化为按章节序号比例换算，不抛错；原文件在整理后被改过时由调用方传 forceProportional，
  * 同样按比例换算（对照表的字节区间已对不上）。原书章节数未知时章节序号一一对应、夹到整理版范围内。
  */
@@ -112,6 +114,51 @@ export class PositionMapper {
     if (this.originalCount <= 0) return clamp(chapterIndex, 0, organizedCount - 1);
     const c = clamp(chapterIndex, 0, this.originalCount - 1);
     return clamp((c * organizedCount) / this.originalCount, 0, organizedCount - 1);
+  }
+
+  /**
+   * 阅读进度反向：整理版章节 + 段落 → 原书章节 + 段落；paragraphOffset 原样保留（恢复原书时迁回读者进度）。
+   * 整理版第 p 段 → 该章索引里对应的原文字节；第 0 段（<h2> 标题）、只有标题的部 / 卷页取该章区间起点（标题行）；
+   * 找不到的段落（合成 / 换了写法的段）取其后最近一个找得到的段，都没有取区间起点。
+   * 原书一侧：字节所在原书章节 → 该章里同一字节的段落；对不上时取其后最近一段，都没有取第 0 段
+   */
+  async mapProgressBack(pos: ReadingPos): Promise<ReadingPos> {
+    if (this.rows.length === 0) return { chapterIndex: 0, paragraphIndex: 0, paragraphOffset: 0 };
+    if (!this.txt) return { chapterIndex: this.mapChapterBack(pos.chapterIndex), paragraphIndex: 0, paragraphOffset: 0 };
+    try {
+      const k = clamp(pos.chapterIndex, 0, this.rows.length - 1);
+      const p = clamp(pos.paragraphIndex, 0, Number.MAX_SAFE_INTEGER);
+      let byte = this.rows[k].src_start;
+      if (p > 0) {
+        const e = (await this.organizedIndex(k)).find(x => x.block >= p);
+        if (e) byte = e.byte;
+      }
+      const c = this.originalChapterAt(byte);
+      const positions = await this.originalIndex(c);
+      let paragraph = positions.indexOf(byte);
+      if (paragraph < 0) paragraph = Math.max(0, positions.findIndex(b => b !== null && b > byte));
+      return { chapterIndex: c, paragraphIndex: paragraph, paragraphOffset: pos.paragraphOffset };
+    } catch {
+      // 原文件在换算途中被删 / 改动等：退回按章节比例
+      return { chapterIndex: this.mapChapterBack(pos.chapterIndex), paragraphIndex: 0, paragraphOffset: 0 };
+    }
+  }
+
+  /** 书签反向：整理版章节 → 原书中包含其开头的章节 */
+  mapChapterBack(chapterIndex: number): number {
+    const organizedCount = this.rows.length;
+    if (organizedCount === 0) return 0;
+    const k = clamp(chapterIndex, 0, organizedCount - 1);
+    if (this.txt) return this.originalChapterAt(this.rows[k].src_start);
+    if (this.originalCount <= 0) return k;
+    return clamp((k * this.originalCount) / organizedCount, 0, this.originalCount - 1);
+  }
+
+  /** 包含该字节的原书章节（起点不超过它的最后一章） */
+  private originalChapterAt(byte: number): number {
+    let c = 0;
+    for (let i = 0; i < this.originalStarts.length && this.originalStarts[i] <= byte; i++) c = i;
+    return c;
   }
 
   /**
