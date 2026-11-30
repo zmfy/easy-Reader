@@ -97,4 +97,16 @@ describe('flatTocRows（只看章节）', () => {
     expect(rows.every(r => r.index >= 0 && r.depth === 0 && !r.hasChildren && !r.expanded)).toBe(true)
     expect(flatTocRows(tree, true).map(r => r.index)).toEqual([3, 2, 1, 0])
   })
+
+  it('also drops real chapters that are volume parents', () => {
+    const t = buildTocTree([
+      ch(0, 0),
+      ch(1, 1),
+      ch(2, 1),
+      ch(3, 0),
+      ch(4, 1),
+    ])
+    expect(flatTocRows(t, false).map(r => r.index)).toEqual([1, 2, 4])
+    expect(flatTocRows(t, true).map(r => r.index)).toEqual([4, 2, 1])
+  })
 })
