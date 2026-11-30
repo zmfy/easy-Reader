@@ -119,6 +119,19 @@ export const aiManager = {
     return active.plugin.classifyBook(bookInfo, active.config);
   },
 
+  /** 当前插件能否联网搜索后作答 */
+  supportsWebSearch(db: Database.Database): boolean {
+    return !!getActivePlugin(db)?.plugin.searchChat;
+  },
+
+  /** 联网搜索后作答；插件不支持时抛错 */
+  async searchChat(prompt: string, db: Database.Database): Promise<string> {
+    const active = getActivePlugin(db);
+    if (!active) throw new Error('未配置 AI 插件');
+    if (!active.plugin.searchChat) throw new Error(`AI 插件「${active.plugin.label}」不支持联网搜索`);
+    return active.plugin.searchChat(prompt, active.config);
+  },
+
   /** defaults：调用方给的默认参数（如推理强度），用户在设置里配置的值优先 */
   async chat(prompt: string, db: Database.Database, defaults?: Record<string, string>): Promise<string> {
     const active = getActivePlugin(db);

@@ -6,6 +6,13 @@ import { parseFillResponse } from './json-extract';
 // 当前可用模型：MiniMax-M3.1-Flash、MiniMax-M3（MiniMax-M2 系列已下线，返回 2069）
 // temperature 已不可调（固定为 1，传入会被忽略），因此不再传递
 const CHAT_URL = 'https://api.minimax.cn/v1/chat/completions';
+// 联网搜索只在 Anthropic 兼容接口上提供（服务端工具 web_search，Beta）：
+// https://platform.minimaxi.com/docs/guides/server-tools
+const MESSAGES_URL = 'https://api.minimax.cn/anthropic/v1/messages';
+/** 搜索到上限会以 pause_turn 暂停：最多续问的轮数，之后要求直接作答 */
+const SEARCH_ROUNDS = 2;
+const SEARCH_NUDGE = '不要再搜索了，直接根据已经查到的结果只返回 JSON。';
+const SEARCH_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_MODEL = 'MiniMax-M3.1-Flash';
 
 // 推理强度（reasoning_effort）：仅 MiniMax-M3.1-Flash 生效，其他模型会忽略；不设置时官方默认 max
@@ -147,6 +154,39 @@ const minmaxPlugin: AiPlugin = {
     const data = await resp.json() as Record<string, unknown>;
     const choices = data.choices as Array<{ message: { content: string } }> | null | undefined;
     return choices?.[0]?.message?.content || '';
+  },
+
+  // 联网问答：模型在 MiniMax 服务端搜索后作答。tool_choice: none 会被拒（400），所以到上限后用一句话要求停止搜索
+  async searchChat(prompt: string, config: Record<string, string>): Promise<string> {
+    const assistant: unknown[] = [];
+    const messages = () => {
+      const m: Array<{ role: string; content: unknown }> = [{ role: 'user', content: prompt }];
+      if (assistant.length) m.push({ role: 'assistant', content: assistant });
+      return m;
+    };
+    for (let round = 0; round <= SEARCH_ROUNDS; round++) {
+      const msgs = messages();
+      if (round === SEARCH_ROUNDS) msgs.push({ role: 'user', content: SEARCH_NUDGE });
+      const resp = await fetch(MESSAGES_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': config.apiKey, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: config.model || DEFAULT_MODEL,
+          max_tokens: 8192,
+          messages: msgs,
+          tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+        }),
+        signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+      });
+      if (!resp.ok) throw await apiError(resp, config);
+      const data = await resp.json() as { stop_reason?: string; content?: Array<{ type: string; text?: string }> };
+      const content = data.content ?? [];
+      if (data.stop_reason !== 'pause_turn') {
+        return content.filter(b => b.type === 'text').map(b => b.text ?? '').join('');
+      }
+      assistant.push(...content);
+    }
+    throw new Error('联网查询未在限定轮次内完成');
   },
 };
 
