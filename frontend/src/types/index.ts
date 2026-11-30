@@ -236,6 +236,8 @@ export interface OrganizeJob {
 export interface OrganizeStatus {
   available: boolean
   job: OrganizeJob | null
+  /** 发起时可勾选「联网查询分卷」（仅管理员，且当前 AI 插件支持联网） */
+  webSearchAvailable?: boolean
   lastRejectedAt: string | null
 }
 

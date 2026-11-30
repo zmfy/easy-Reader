@@ -60,9 +60,9 @@ export const readerApi = {
   getOrganize: (bookId: string) =>
     http.get<ApiResponse<OrganizeStatus>>(`/reader/${bookId}/organize`),
 
-  // 发起整理；已有进行中 / 待审核的任务时返回它
-  requestOrganize: (bookId: string) =>
-    http.post<ApiResponse<{ job: OrganizeJob }>>(`/reader/${bookId}/organize`),
+  // 发起整理；已有进行中 / 待审核的任务时返回它。webSearch：允许联网查询分卷（仅管理员有效）
+  requestOrganize: (bookId: string, opts: { webSearch?: boolean } = {}) =>
+    http.post<ApiResponse<{ job: OrganizeJob }>>(`/reader/${bookId}/organize`, opts),
 
   deleteBookmark: (bookId: string, id: string) =>
     http.delete<ApiResponse<null>>(`/reader/${bookId}/bookmarks/${id}`),
