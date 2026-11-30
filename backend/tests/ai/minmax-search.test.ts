@@ -42,14 +42,30 @@ describe('minmax searchChat', () => {
   });
 
   it('nudges to stop searching after two pauses', async () => {
-    const calls = mockSequence([PAUSE('a'), PAUSE('b'), { stop_reason: 'end_turn', content: [text('ok')] }]);
+    const result = (id: string) => ({ type: 'web_search_tool_result', tool_use_id: id, content: [] });
+    const calls = mockSequence([
+      { stop_reason: 'pause_turn', content: [search('a')] },
+      { stop_reason: 'pause_turn', content: [result('a'), text('x')] },
+      { stop_reason: 'end_turn', content: [text('ok')] },
+    ]);
     expect(await minmaxPlugin.searchChat!('p', { apiKey: 'k' })).toBe('ok');
     expect(calls).toHaveLength(3);
     expect(calls[2].body.messages).toEqual([
       { role: 'user', content: 'p' },
-      { role: 'assistant', content: [search('a'), search('b')] },
+      { role: 'assistant', content: [search('a'), result('a'), text('x')] },
       { role: 'user', content: NUDGE },
     ]);
+  });
+
+  it('drops searches that never got a result before nudging', async () => {
+    const result = (id: string) => ({ type: 'web_search_tool_result', tool_use_id: id, content: [] });
+    const calls = mockSequence([
+      { stop_reason: 'pause_turn', content: [search('a')] },
+      { stop_reason: 'pause_turn', content: [result('a'), search('b')] },
+      { stop_reason: 'end_turn', content: [text('ok')] },
+    ]);
+    expect(await minmaxPlugin.searchChat!('p', { apiKey: 'k' })).toBe('ok');
+    expect(calls[2].body.messages[1]).toEqual({ role: 'assistant', content: [search('a'), result('a')] });
   });
 
   it('throws when still paused after the nudge', async () => {

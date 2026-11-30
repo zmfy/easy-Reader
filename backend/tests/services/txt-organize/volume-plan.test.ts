@@ -445,3 +445,34 @@ describe('planVolumes webSearch', () => {
     expect(search).not.toHaveBeenCalled();
   });
 });
+
+describe('validateKnownVolumes unnamed anchors majority', () => {
+  // 0 卷 甲 / 第1-8章（id 1-8）；无名推断卷界 #3（第3章）、#5（第5章）、#7（第7章）
+  const book = () => {
+    const rows: Array<[string, LabelType]> = [['第一卷 甲', 'volume']];
+    for (let i = 1; i <= 8; i++) rows.push([`第${i}章 t${i}`, 'chapter']);
+    return build(rows);
+  };
+  const groups = [
+    { type: 'volume' as const, startId: 0, name: '甲' }, { type: 'volume' as const, startId: 3, name: '' },
+    { type: 'volume' as const, startId: 5, name: '' }, { type: 'volume' as const, startId: 7, name: '' },
+  ];
+  const run = (starts: number[]) => {
+    const { candidates, labels } = book();
+    const raw = starts.map((n, k) => ({ name: `卷${k}`, startChapterNo: n }));
+    raw[0].name = '甲';
+    return validateKnownVolumes(raw, groups, candidates, labels, { requireTitle: false });
+  };
+
+  it('accepts when more than half of unnamed anchors match', () => {
+    expect(run([1, 3, 7])).toHaveProperty('volumes');
+  });
+
+  it('rejects when only a minority of unnamed anchors match', () => {
+    expect(run([1, 3, 6])).toHaveProperty('error');
+  });
+
+  it('still requires every named anchor', () => {
+    expect(run([2, 3, 5, 7])).toHaveProperty('error');
+  });
+});

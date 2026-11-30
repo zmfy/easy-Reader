@@ -198,7 +198,7 @@ const titleKey = (s: string) => s.replace(/[\p{P}\p{S}\s]/gu, '');
 /**
  * 核对 AI 给出的分卷表（凭记忆或联网查到）：每卷按起始章号在原文里定位（从上一卷起点之后向后找）；
  * requireTitle（默认）时还须给出起始章名且与原文一致，否则取该章号的第一个章节行。
- * 原文的每个卷界（groups 中的所有卷）都必须在表里从同一章开始，有卷名的还要卷名一致。
+ * 原文的卷界（groups 中的卷）：有卷名的必须在表里从同一章开始且卷名一致；无名的（附言等推断）对上超过半数即可。
  * 任何一卷对不上整张表作废。与原文卷界对应的卷，起点沿用原文的起点行（如卷标题行）
  */
 export function validateKnownVolumes(
@@ -247,12 +247,17 @@ export function validateKnownVolumes(
 
   // 对照原文的卷界
   const volumes: PlanGroup[] = known.map((v, k) => ({ type: 'volume', startId: located[k], name: v.name }));
+  // 有卷名的原文卷界必须全部对上；无名的推断卷界（附言、卷末标记推断，AI 可能看错）对上超过半数即可
+  let unnamedTotal = 0;
+  const unnamedMissed: string[] = [];
   for (const g of groups) {
     if (g.type !== 'volume') continue;
     let first = g.startId;
     while (first < candidates.length && !isChapter(first)) first++;
     const k = located.indexOf(first);
     const what = g.name ? `原文的《${g.name}》` : '原文的一个卷界';
+    if (!g.name) unnamedTotal++;
+    if (k < 0 && !g.name) { unnamedMissed.push(candidates[first]?.text ?? ''); continue; }
     if (k < 0) return { error: `${what}从「${candidates[first]?.text ?? ''}」开始，表里没有从这一章开始的卷` };
     const a = titleKey(g.name);
     const b = titleKey(known[k].name);
@@ -260,6 +265,9 @@ export function validateKnownVolumes(
       return { error: `${what}从「${candidates[first]?.text ?? ''}」开始，表里这一卷叫《${known[k].name}》，卷名不一致` };
     }
     volumes[k].startId = g.startId;
+  }
+  if (unnamedTotal > 0 && (unnamedTotal - unnamedMissed.length) * 2 <= unnamedTotal) {
+    return { error: `原文推断的 ${unnamedTotal} 个卷界只对上 ${unnamedTotal - unnamedMissed.length} 个（对不上：${unnamedMissed.map(t => `「${t}」`).join('、')}）` };
   }
   return { volumes };
 }

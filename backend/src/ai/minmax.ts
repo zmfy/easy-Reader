@@ -166,7 +166,18 @@ const minmaxPlugin: AiPlugin = {
     };
     for (let round = 0; round <= SEARCH_ROUNDS; round++) {
       const msgs = messages();
-      if (round === SEARCH_ROUNDS) msgs.push({ role: 'user', content: SEARCH_NUDGE });
+      if (round === SEARCH_ROUNDS) {
+        // 暂停时末尾是还没执行的搜索调用（结果在下次续问时才返回）；要求停止搜索前去掉它们，
+        // 否则服务端报「tool call result does not follow tool call (2013)」
+        const answered = new Set(assistant.map(b => (b as { tool_use_id?: string }).tool_use_id).filter(Boolean));
+        const kept = assistant.filter(b => {
+          const blk = b as { type?: string; id?: string };
+          return blk.type !== 'server_tool_use' || answered.has(blk.id);
+        });
+        msgs.length = 1;
+        if (kept.length) msgs.push({ role: 'assistant', content: kept });
+        msgs.push({ role: 'user', content: SEARCH_NUDGE });
+      }
       const resp = await fetch(MESSAGES_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': config.apiKey, 'anthropic-version': '2023-06-01' },
