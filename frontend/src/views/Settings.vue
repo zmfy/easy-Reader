@@ -797,6 +797,7 @@ const fieldLabels: Record<string, string> = {
   model: '模型',
   baseUrl: '接口地址',
   reasoningEffort: '推理强度',
+  webSearch: '联网搜索',
   thinking: '思考模式',
   ttsEnabled: '听书功能',
   ttsModel: '听书模型',
@@ -805,6 +806,7 @@ const fieldLabels: Record<string, string> = {
 
 const fieldHints: Record<string, string> = {
   reasoningEffort: '仅对 MiniMax-M3.1-Flash 生效；越低越快、消耗越少，书名与内容明确时 low 已足够',
+  webSearch: '开启后，单本操作（TXT 整理定卷）会联网搜索补充资料，搜到的内容经程序核对原文后才采用。每次联网调用约消耗上百万输入 token、耗时数分钟；批量操作不联网。读者发起的整理也会联网，消耗同一个 AI 额度。',
   thinking: '开启后模型先推理再作答，结果可能更准确，但更慢、费用更高；书名与内容明确时无需开启。所选模型不支持思考时开启会报错',
 }
 

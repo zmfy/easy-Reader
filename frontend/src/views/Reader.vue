@@ -497,7 +497,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, onUnmounted, nextTick, h } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, onUnmounted, nextTick } from 'vue'
 import { formatServerTime } from '@/utils/time'
 import { resolveBack } from '@/utils/page-back'
 import { buildTocTree, visibleTocRows, flatTocRows, tocAncestors } from '@/utils/toc-tree'
@@ -505,7 +505,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useReader, errorMessage } from '@/composables/useReader'
 import { useReaderStore } from '@/stores/reader'
 import { readerApi } from '@/api/reader'
-import { ElCheckbox, ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { PDFDocumentProxy } from '@/utils/pdf'
 import PdfPage from '@/components/PdfPage.vue'
 import type { ReaderTheme, ReadingAnchor, OrganizeStatus } from '@/types'
@@ -1150,26 +1150,15 @@ async function loadOrganize() {
 async function handleRequestOrganize() {
   const intro = 'AI 会逐行判断这本书里疑似标题的行，重新整理目录，管理员审核后对所有读者生效。'
     + '整理比较慢：几百章的书几分钟，两三千章的长篇约需 30～60 分钟。整理在后台进行，可以继续阅读或关掉页面。'
-  // 管理员可勾选联网查询分卷（原文分卷标记不全的书用；会多消耗 AI 额度）
-  const webSearch = ref(false)
-  const message = organize.value?.webSearchAvailable
-    ? () => h('div', [
-        h('p', intro),
-        h(ElCheckbox, {
-          modelValue: webSearch.value,
-          'onUpdate:modelValue': (v: string | number | boolean) => { webSearch.value = v === true },
-        }, () => '允许联网查询分卷（原文分卷不全时用，会多消耗较多 AI 额度）'),
-      ])
-    : intro
   try {
-    await ElMessageBox.confirm(message, 'AI 整理目录',
+    await ElMessageBox.confirm(intro, 'AI 整理目录',
       { type: 'warning', confirmButtonText: '开始整理', cancelButtonText: '取消' })
   } catch { return }
   organizeRequesting.value = true
   clearTimeout(organizePollTimer)
   organizeSeq++
   try {
-    const job = (await readerApi.requestOrganize(bookId, { webSearch: webSearch.value })).data.data?.job ?? null
+    const job = (await readerApi.requestOrganize(bookId)).data.data?.job ?? null
     organizeSeq++
     if (organize.value) organize.value = { ...organize.value, job }
     scheduleOrganizePoll()
