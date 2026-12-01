@@ -51,12 +51,11 @@ const ids = async (url: string, role: string) =>
   ((await (await get(url, role)).json()).data as Array<{ id: string }>).map(b => b.id).filter(i => i.startsWith('ls-')).sort();
 
 describe('书库来源筛选', () => {
-  it('管理员按 local / 书源名筛选', async () => {
+  it('管理员按 local / imported / 书源名筛选', async () => {
     expect(await ids('?pageSize=100&source=local', 'admin')).toEqual(['ls-local']);
+    expect(await ids('?pageSize=100&source=imported', 'admin')).toEqual(['ls-a', 'ls-b', 'ls-b2']);
     expect(await ids('?pageSize=100&source=' + encodeURIComponent('书源乙'), 'admin')).toEqual(['ls-b', 'ls-b2']);
     expect(await ids('?pageSize=100', 'admin')).toEqual(['ls-a', 'ls-b', 'ls-b2', 'ls-local']);
-    const sources = (await (await get('/sources', 'admin')).json()).data;
-    expect(sources).toEqual(['书源乙', '书源甲'].sort());
   });
 
   it('读者列表与详情无 import_source 字段、source 参数无效', async () => {
@@ -73,7 +72,7 @@ describe('书库来源筛选', () => {
     expect(adminDetail.import_source_name).toBe('书源甲');
   });
 
-  it('GET /sources 读者 403', async () => {
-    expect((await get('/sources', 'user')).status).toBe(403);
+  it('GET /sources 已去掉（来源筛选改为搜索词「外部导入」）', async () => {
+    expect((await get('/sources', 'admin')).status).not.toBe(200);
   });
 });

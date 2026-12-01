@@ -36,10 +36,11 @@
                       <li><strong>ai填充</strong> / <strong>已填充</strong>：只看已 AI 填充的书</li>
                       <li><strong>填充失败</strong>：只看 AI 填充失败的书</li>
                       <li><strong>错标</strong>：只看 AI 判定文件名与正文不是同一本书的</li>
+                      <li><strong>外部导入</strong>：只看从外部书源导入的书（导入自哪个书源，见书籍详情）</li>
                     </template>
                   </ul>
                   <div v-if="authStore.isAdmin" class="help-note">
-                    「重复 / ai填充 / 填充失败 / 错标」为精确触发的筛选词，输入其它内容均按书名/作者搜索。
+                    「重复 / ai填充 / 填充失败 / 错标 / 外部导入」为精确触发的筛选词，输入其它内容均按书名/作者搜索。
                   </div>
                 </div>
               </el-popover>
@@ -57,9 +58,6 @@
               style="width: 150px"
               @change="onCategoryChange"
             />
-            <el-select v-if="authStore.isAdmin" v-model="selectedSource" style="width: 130px" @change="onCategoryChange">
-              <el-option v-for="o in sourceOptions" :key="o.value" :label="o.label" :value="o.value" />
-            </el-select>
             <el-select v-model="sortBy" style="width: 160px" @change="fetchBooks">
               <el-option v-for="o in sortOptions" :key="o.value" :label="o.label" :value="o.value" />
             </el-select>
@@ -67,7 +65,7 @@
           <!-- 窄屏：收进「筛选」弹出层；选了分类时按钮高亮 -->
           <el-popover placement="bottom-end" :width="240" trigger="click">
             <template #reference>
-              <el-button class="filter-btn" :type="selectedCategory || selectedSource ? 'primary' : 'default'" title="筛选与排序">
+              <el-button class="filter-btn" :type="selectedCategory ? 'primary' : 'default'" title="筛选与排序">
                 <IconFilter :size="16" :stroke-width="1.75" />
               </el-button>
             </template>
@@ -83,12 +81,6 @@
                 style="width: 100%"
                 @change="onCategoryChange"
               />
-              <template v-if="authStore.isAdmin">
-                <div class="filters-pop-label">来源</div>
-                <el-select v-model="selectedSource" teleported style="width: 100%" @change="onCategoryChange">
-                  <el-option v-for="o in sourceOptions" :key="o.value" :label="o.label" :value="o.value" />
-                </el-select>
-              </template>
               <div class="filters-pop-label">排序</div>
               <el-select v-model="sortBy" teleported style="width: 100%" @change="fetchBooks">
                 <el-option v-for="o in sortOptions" :key="o.value" :label="o.label" :value="o.value" />
@@ -160,19 +152,6 @@ const books = ref<Book[]>([])
 const loading = ref(false)
 const searchQuery = ref((route.query.search as string) || '')
 const selectedCategory = ref((route.query.category as string) || '')
-// 来源筛选（仅管理员）：'' = 全部，'local' = 本地，其余为书源名
-const selectedSource = ref(authStore.isAdmin ? ((route.query.source as string) || '') : '')
-const sourceNames = ref<string[]>([])
-const sourceOptions = computed(() => [
-  { value: '', label: '全部来源' },
-  { value: 'local', label: '本地' },
-  ...sourceNames.value.map(name => ({ value: name, label: name })),
-])
-async function fetchSources() {
-  try {
-    sourceNames.value = (await libraryApi.sources()).data.data ?? []
-  } catch { /* 取不到不影响书库列表 */ }
-}
 const sortOptions: Array<{ value: 'imported_at' | 'title' | 'rating'; label: string }> = [
   { value: 'imported_at', label: '入库时间（最新）' },
   { value: 'title', label: '书名（A→Z）' },
@@ -210,7 +189,6 @@ function syncQuery() {
   if (pagination.page > 1) query.page = String(pagination.page)
   if (searchQuery.value) query.search = searchQuery.value
   if (selectedCategory.value) query.category = selectedCategory.value
-  if (selectedSource.value) query.source = selectedSource.value
   if (sortBy.value !== 'imported_at') query.sort = sortBy.value
   router.replace({ query })
 }
@@ -223,7 +201,6 @@ function resolveListParams(): ListParams {
     page: pagination.page,
     pageSize: pagination.pageSize,
     category: selectedCategory.value || undefined,
-    source: selectedSource.value || undefined,
     sortBy: sortBy.value,
     sortOrder: sortOrderFor(sortBy.value),
     series_grouped: false,
@@ -233,13 +210,14 @@ function resolveListParams(): ListParams {
     if (raw === 'ai填充' || raw === '已填充') return { ...base, ai_fill: 'filled' }
     if (raw === '填充失败') return { ...base, ai_fill: 'failed' }
     if (raw === '错标') return { ...base, mismatch: '1' }
+    if (raw === '外部导入') return { ...base, source: 'imported' }
   }
   return { ...base, search: raw || undefined }
 }
 
 // 书库真的是空的（不是搜索 / 筛选没结果）：管理入口展开成大卡片
 const loadedOnce = ref(false)
-const libraryEmpty = computed(() => loadedOnce.value && pagination.total === 0 && !searchQuery.value.trim() && !selectedCategory.value && !selectedSource.value)
+const libraryEmpty = computed(() => loadedOnce.value && pagination.total === 0 && !searchQuery.value.trim() && !selectedCategory.value)
 
 // 请求序号：搜索 / 切换条件较快时，只采用最后一次请求的结果，避免慢响应覆盖新结果
 let fetchSeq = 0
@@ -284,7 +262,6 @@ function debouncedSearch() {
 
 onMounted(fetchBooks)
 onMounted(fetchCategories)
-onMounted(() => { if (authStore.isAdmin) fetchSources() })
 </script>
 
 <style scoped>

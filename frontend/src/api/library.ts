@@ -80,9 +80,6 @@ export const libraryApi = {
     http.get<string>('/library/default-cover', { params, responseType: 'text' }),
 
   // 多级分类：分类树 + 书数；旧分类整理（建议含 AI 批量调用，超时放宽到 3 分钟）
-  /** 已导入书籍的书源名（管理员，书库「来源」筛选用） */
-  sources: () =>
-    http.get<ApiResponse<string[]>>('/library/sources'),
   categories: () =>
     http.get<ApiResponse<import('@/types').CategoryInfo>>('/library/categories'),
   legacyCategories: () =>

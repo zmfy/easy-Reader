@@ -125,8 +125,11 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
     whereClause += ' AND (title LIKE ? OR author LIKE ?)';
     params.push(`%${search}%`, `%${search}%`);
   }
+  // 来源（仅管理员）：local = 本地扫描入库，imported = 从外部书源导入（前端搜索词「外部导入」），其他值按书源名
   if (source === 'local') {
     whereClause += ' AND import_source_name IS NULL';
+  } else if (source === 'imported') {
+    whereClause += ' AND import_source_name IS NOT NULL';
   } else if (source) {
     whereClause += ' AND import_source_name = ?';
     params.push(source);
@@ -147,12 +150,6 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
   const books = db.prepare(`SELECT * FROM books ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Book[];
 
   paginatedResponse(res, withDisplayTitle(hideFilePathForNonAdmin(req, books)), page, pageSize, total);
-});
-
-// GET /api/library/sources — 已导入书籍的书源名（管理员，供书库「来源」筛选）
-router.get('/sources', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
-  const rows = getDb().prepare('SELECT DISTINCT import_source_name AS name FROM books WHERE import_source_name IS NOT NULL ORDER BY name').all() as Array<{ name: string }>;
-  successResponse(res, rows.map(r => r.name));
 });
 
 const scanOptionsSchema = z.object({
