@@ -6,15 +6,36 @@
           <el-select v-model="sourceId" class="source-select" placeholder="选择书源" @change="openSource">
             <el-option v-for="s in sources" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
-          <el-button @click="openSourceDialog(currentSource)">
-            <IconPencil :size="16" :stroke-width="1.75" />编辑
-          </el-button>
-          <el-button @click="onDeleteSource">
-            <IconTrash :size="16" :stroke-width="1.75" />删除
-          </el-button>
-          <el-button type="primary" @click="openSourceDialog(null)">
-            <IconPlus :size="16" :stroke-width="1.75" />添加书源
-          </el-button>
+          <!-- 搜索在书源支持时才出现；回车搜索 -->
+          <el-input
+            v-if="currentSource && searchable"
+            v-model="searchText"
+            class="browse-search"
+            placeholder="搜索这个书源"
+            clearable
+            @keyup.enter="onSearch"
+          >
+            <template #prefix><IconSearch :size="16" :stroke-width="1.75" /></template>
+          </el-input>
+          <!-- 编辑 / 删除 / 添加书源收进「⋯」，工具栏只留一行 -->
+          <el-dropdown trigger="click" @command="onSourceCommand">
+            <el-button class="more-btn" aria-label="书源操作">
+              <IconDots :size="16" :stroke-width="1.75" />
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="edit" :disabled="!currentSource">
+                  <IconPencil :size="16" :stroke-width="1.75" />编辑书源
+                </el-dropdown-item>
+                <el-dropdown-item command="delete" :disabled="!currentSource">
+                  <IconTrash :size="16" :stroke-width="1.75" />删除书源
+                </el-dropdown-item>
+                <el-dropdown-item command="add" divided>
+                  <IconPlus :size="16" :stroke-width="1.75" />添加书源
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </template>
       </PageHeader>
 
@@ -61,7 +82,8 @@
           <p v-if="jobNotice" class="note note--warning import-job-notice">{{ jobNotice }}</p>
         </section>
 
-        <div class="browse-toolbar">
+        <!-- 路径：进了下一层才显示 -->
+        <div v-if="crumbs.length > 1" class="browse-toolbar">
           <nav class="crumbs" aria-label="路径">
             <template v-for="(c, i) in crumbs" :key="i">
               <IconChevronRight v-if="i > 0" class="crumb-sep" :size="14" :stroke-width="1.75" />
@@ -69,18 +91,6 @@
               <span v-else class="crumb is-current">{{ c.title }}</span>
             </template>
           </nav>
-          <el-input
-            v-if="searchable"
-            v-model="searchText"
-            class="browse-search"
-            placeholder="搜索这个书源"
-            clearable
-            @keyup.enter="onSearch"
-          >
-            <template #append>
-              <el-button aria-label="搜索" @click="onSearch"><IconSearch :size="16" :stroke-width="1.75" /></el-button>
-            </template>
-          </el-input>
         </div>
 
         <div v-if="feedLoading" class="browse-status">
@@ -173,7 +183,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   IconAlertTriangle, IconBooks, IconChevronLeft, IconChevronRight, IconCircleCheck, IconFolder,
-  IconLoader2, IconPencil, IconPlus, IconSearch, IconTrash, IconWorldDownload,
+  IconDots, IconLoader2, IconPencil, IconPlus, IconSearch, IconTrash, IconWorldDownload,
 } from '@tabler/icons-vue'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -403,6 +413,12 @@ function onSourceSaved(s: OpdsSource) {
   loadSources(s.id)
 }
 
+function onSourceCommand(cmd: string) {
+  if (cmd === 'edit') openSourceDialog(currentSource.value)
+  else if (cmd === 'delete') onDeleteSource()
+  else if (cmd === 'add') openSourceDialog(null)
+}
+
 async function onDeleteSource() {
   const s = currentSource.value
   if (!s) return
@@ -431,7 +447,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.source-select { width: 200px; }
+.source-select { width: 180px; }
+.browse-search { width: 240px; }
+.more-btn { padding: 8px 10px; }
+:deep(.el-dropdown-menu__item) { gap: 6px; }
 .page-header-actions .el-button svg { margin-right: 4px; }
 .empty-state svg { color: var(--text-2); }
 .empty-state-desc { max-width: 520px; }
@@ -512,7 +531,6 @@ onUnmounted(() => {
 .crumb.is-current { color: var(--text-0); font-weight: 500; cursor: default; }
 .crumb.is-current:hover { background: none; }
 .crumb-sep { color: var(--text-2); }
-.browse-search { width: 280px; max-width: 100%; }
 
 .browse-status {
   display: flex;
@@ -703,9 +721,9 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
-  .source-select { width: 100%; }
-  .opds-sources-page :deep(.page-header-actions) { width: 100%; }
-  .browse-search { width: 100%; }
+  .opds-sources-page :deep(.page-header-actions) { width: 100%; flex-wrap: nowrap; }
+  .source-select { width: 34%; min-width: 0; flex: none; }
+  .browse-search { width: auto; flex: 1; min-width: 0; }
   .nav-row { padding: 12px 16px; }
 }
 @media (max-width: 480px) {

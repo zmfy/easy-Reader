@@ -19,9 +19,9 @@ const api = opdsSourcesApi as unknown as Record<string, ReturnType<typeof vi.fn>
 const ok = <T>(data: T) => ({ data: { success: true, data } })
 const NOTICE = '简单书房不内置、也不推荐书源：书的版权各国规定不同，是否有权下载由你自己判断。请只添加你有权使用的书源。'
 
-// ElSelect 在 happy-dom 里会无限递归更新，换成简单桩
+// ElSelect / ElDropdown 在 happy-dom 里会无限递归更新，换成简单桩
 const mountPage = () => mount(OpdsSources, {
-  global: { stubs: { 'el-select': { template: '<div class="el-select-stub"><slot /></div>' }, 'el-option': true } },
+  global: { stubs: { 'el-select': { template: '<div class="el-select-stub"><slot /></div>' }, 'el-option': true, 'el-dropdown': { template: '<div class="el-dropdown-stub"><slot /><slot name="dropdown" /></div>' }, 'el-dropdown-menu': { template: '<div><slot /></div>' }, 'el-dropdown-item': { template: '<div><slot /></div>' } } },
 })
 
 const source = { id: 's1', name: '我的书库', url: 'http://nas/opds', username: 'u', has_password: true, created_at: '', updated_at: '' }
