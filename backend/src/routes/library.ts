@@ -61,6 +61,8 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
   const pageSize = Math.min(100, Math.max(1, parseInt(req.query.pageSize as string) || 20));
   const search = (req.query.search as string) || '';
   const category = (req.query.category as string) || '';
+  // 来源筛选仅管理员：local = 本地扫描入库，其余按导入时的书源名；读者传了也忽略
+  const source = req.user!.role === 'admin' ? ((req.query.source as string) || '') : '';
   const statusFilter = (req.query.status as string) || 'normal';
   const includeDirty = req.query.include_dirty === '1' || req.query.include_dirty === 'true';
   const seriesGrouped = req.query.series_grouped === '1' || req.query.series_grouped === 'true';
@@ -123,6 +125,12 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
     whereClause += ' AND (title LIKE ? OR author LIKE ?)';
     params.push(`%${search}%`, `%${search}%`);
   }
+  if (source === 'local') {
+    whereClause += ' AND import_source_name IS NULL';
+  } else if (source) {
+    whereClause += ' AND import_source_name = ?';
+    params.push(source);
+  }
   if (category) {
     // 多级分类：选上级即包含全部下级
     const filter = categoryFilterSql(category);
@@ -139,6 +147,12 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
   const books = db.prepare(`SELECT * FROM books ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Book[];
 
   paginatedResponse(res, withDisplayTitle(hideFilePathForNonAdmin(req, books)), page, pageSize, total);
+});
+
+// GET /api/library/sources — 已导入书籍的书源名（管理员，供书库「来源」筛选）
+router.get('/sources', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+  const rows = getDb().prepare('SELECT DISTINCT import_source_name AS name FROM books WHERE import_source_name IS NOT NULL ORDER BY name').all() as Array<{ name: string }>;
+  successResponse(res, rows.map(r => r.name));
 });
 
 const scanOptionsSchema = z.object({

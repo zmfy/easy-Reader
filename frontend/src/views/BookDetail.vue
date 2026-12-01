@@ -144,7 +144,7 @@
               <el-tag v-else type="warning">连载中</el-tag>
             </div>
 
-            <div v-if="book.publish_date || book.finish_date" class="info-meta">
+            <div v-if="book.publish_date || book.finish_date || book.import_source_name" class="info-meta">
               <div v-if="book.publish_date" class="meta-item">
                 <span class="meta-label">发布时间</span>
                 <span class="meta-value">{{ book.publish_date }}</span>
@@ -152,6 +152,10 @@
               <div v-if="book.finish_date" class="meta-item">
                 <span class="meta-label">完结时间</span>
                 <span class="meta-value">{{ book.finish_date }}</span>
+              </div>
+              <div v-if="book.import_source_name" class="meta-item">
+                <span class="meta-label">导入自</span>
+                <span class="meta-value">{{ book.import_source_name }}</span>
               </div>
             </div>
 

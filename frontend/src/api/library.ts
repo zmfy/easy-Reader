@@ -80,6 +80,9 @@ export const libraryApi = {
     http.get<string>('/library/default-cover', { params, responseType: 'text' }),
 
   // 多级分类：分类树 + 书数；旧分类整理（建议含 AI 批量调用，超时放宽到 3 分钟）
+  /** 已导入书籍的书源名（管理员，书库「来源」筛选用） */
+  sources: () =>
+    http.get<ApiResponse<string[]>>('/library/sources'),
   categories: () =>
     http.get<ApiResponse<import('@/types').CategoryInfo>>('/library/categories'),
   legacyCategories: () =>
@@ -143,6 +146,8 @@ export const libraryApi = {
     ai_fill?: 'all' | 'filled' | 'failed' | 'none';
     /** '1'：只看 AI 判定文件名与正文不符的书 */
     mismatch?: '1';
+    /** 仅管理员：'local' = 本地扫描入库，其余为书源名 */
+    source?: string;
     status?: 'normal' | 'problems' | 'duplicate' | 'duplicate_groups' | 'garbled' | 'damaged' | 'all';
   } = {}) =>
     http.get<PaginatedResponse<Book>>('/library', { params }),

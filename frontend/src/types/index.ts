@@ -42,6 +42,8 @@ export interface Book {
   /** 整理版的原文件在整理之后变过（仅整理版详情返回） */
   organized_stale?: boolean
   /** 整理版指向的原书 id（仅整理版有值） */
+  /** 导入自哪个外部书源（书源名快照；本地扫描的书为空）。仅管理员可见 */
+  import_source_name?: string | null
   organized_from?: string | null
 }
 

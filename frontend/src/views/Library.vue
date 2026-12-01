@@ -57,6 +57,9 @@
               style="width: 150px"
               @change="onCategoryChange"
             />
+            <el-select v-if="authStore.isAdmin" v-model="selectedSource" style="width: 130px" @change="onCategoryChange">
+              <el-option v-for="o in sourceOptions" :key="o.value" :label="o.label" :value="o.value" />
+            </el-select>
             <el-select v-model="sortBy" style="width: 160px" @change="fetchBooks">
               <el-option v-for="o in sortOptions" :key="o.value" :label="o.label" :value="o.value" />
             </el-select>
@@ -64,7 +67,7 @@
           <!-- 窄屏：收进「筛选」弹出层；选了分类时按钮高亮 -->
           <el-popover placement="bottom-end" :width="240" trigger="click">
             <template #reference>
-              <el-button class="filter-btn" :type="selectedCategory ? 'primary' : 'default'" title="筛选与排序">
+              <el-button class="filter-btn" :type="selectedCategory || selectedSource ? 'primary' : 'default'" title="筛选与排序">
                 <IconFilter :size="16" :stroke-width="1.75" />
               </el-button>
             </template>
@@ -80,6 +83,12 @@
                 style="width: 100%"
                 @change="onCategoryChange"
               />
+              <template v-if="authStore.isAdmin">
+                <div class="filters-pop-label">来源</div>
+                <el-select v-model="selectedSource" teleported style="width: 100%" @change="onCategoryChange">
+                  <el-option v-for="o in sourceOptions" :key="o.value" :label="o.label" :value="o.value" />
+                </el-select>
+              </template>
               <div class="filters-pop-label">排序</div>
               <el-select v-model="sortBy" teleported style="width: 100%" @change="fetchBooks">
                 <el-option v-for="o in sortOptions" :key="o.value" :label="o.label" :value="o.value" />
@@ -151,6 +160,19 @@ const books = ref<Book[]>([])
 const loading = ref(false)
 const searchQuery = ref((route.query.search as string) || '')
 const selectedCategory = ref((route.query.category as string) || '')
+// 来源筛选（仅管理员）：'' = 全部，'local' = 本地，其余为书源名
+const selectedSource = ref(authStore.isAdmin ? ((route.query.source as string) || '') : '')
+const sourceNames = ref<string[]>([])
+const sourceOptions = computed(() => [
+  { value: '', label: '全部来源' },
+  { value: 'local', label: '本地' },
+  ...sourceNames.value.map(name => ({ value: name, label: name })),
+])
+async function fetchSources() {
+  try {
+    sourceNames.value = (await libraryApi.sources()).data.data ?? []
+  } catch { /* 取不到不影响书库列表 */ }
+}
 const sortOptions: Array<{ value: 'imported_at' | 'title' | 'rating'; label: string }> = [
   { value: 'imported_at', label: '入库时间（最新）' },
   { value: 'title', label: '书名（A→Z）' },
@@ -188,6 +210,7 @@ function syncQuery() {
   if (pagination.page > 1) query.page = String(pagination.page)
   if (searchQuery.value) query.search = searchQuery.value
   if (selectedCategory.value) query.category = selectedCategory.value
+  if (selectedSource.value) query.source = selectedSource.value
   if (sortBy.value !== 'imported_at') query.sort = sortBy.value
   router.replace({ query })
 }
@@ -200,6 +223,7 @@ function resolveListParams(): ListParams {
     page: pagination.page,
     pageSize: pagination.pageSize,
     category: selectedCategory.value || undefined,
+    source: selectedSource.value || undefined,
     sortBy: sortBy.value,
     sortOrder: sortOrderFor(sortBy.value),
     series_grouped: false,
@@ -215,7 +239,7 @@ function resolveListParams(): ListParams {
 
 // 书库真的是空的（不是搜索 / 筛选没结果）：管理入口展开成大卡片
 const loadedOnce = ref(false)
-const libraryEmpty = computed(() => loadedOnce.value && pagination.total === 0 && !searchQuery.value.trim() && !selectedCategory.value)
+const libraryEmpty = computed(() => loadedOnce.value && pagination.total === 0 && !searchQuery.value.trim() && !selectedCategory.value && !selectedSource.value)
 
 // 请求序号：搜索 / 切换条件较快时，只采用最后一次请求的结果，避免慢响应覆盖新结果
 let fetchSeq = 0
@@ -260,6 +284,7 @@ function debouncedSearch() {
 
 onMounted(fetchBooks)
 onMounted(fetchCategories)
+onMounted(() => { if (authStore.isAdmin) fetchSources() })
 </script>
 
 <style scoped>
