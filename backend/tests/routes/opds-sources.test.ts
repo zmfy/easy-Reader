@@ -111,3 +111,38 @@ describe('书源管理', () => {
     expect(row).toEqual({ import_source_id: s.id, import_source_name: 'src' });
   });
 });
+
+describe('导入接口', () => {
+  /* eslint-disable @typescript-eslint/no-var-requires */
+  const importSvc = require('../../src/services/opds-client/import');
+  /* eslint-enable @typescript-eslint/no-var-requires */
+  const book = { title: 't', authors: [], categories: [], download: { href: 'https://a.example/b.epub', format: 'epub' } };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('提交导入返回任务；参数不合法 422；书源不存在 404；读者 403', async () => {
+    const s = (await (await admin('POST', '', { name: 'src', url: 'https://a.example' })).json()).data;
+    const job = { id: 'j1', sourceId: s.id, total: 1, done: 0, status: 'running', results: [] };
+    const start = jest.spyOn(importSvc, 'startImport').mockReturnValue(job);
+    const r = await admin('POST', `/${s.id}/import`, { items: [book] });
+    expect(r.status).toBe(200);
+    expect((await r.json()).data).toEqual(job);
+    expect(start).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: s.id }), [book], 'u');
+    expect((await admin('POST', `/${s.id}/import`, { items: [] })).status).toBe(422);
+    expect((await admin('POST', `/${s.id}/import`, { items: Array(201).fill(book) })).status).toBe(422);
+    expect((await admin('POST', `/${s.id}/import`, { items: [{ ...book, download: { href: 'x', format: 'mobi' } }] })).status).toBe(422);
+    expect((await admin('POST', '/nope/import', { items: [book] })).status).toBe(404);
+    expect((await send('POST', `/${s.id}/import`, 'user', { items: [book] })).status).toBe(403);
+  });
+
+  it('已有任务 409 带 jobId；查任务进度，不存在 404', async () => {
+    const s = (await (await admin('POST', '', { name: 'src', url: 'https://a.example' })).json()).data;
+    jest.spyOn(importSvc, 'startImport').mockImplementation(() => { throw new importSvc.ImportBusyError('j9'); });
+    const r = await admin('POST', `/${s.id}/import`, { items: [book] });
+    expect(r.status).toBe(409);
+    expect((await r.json()).data).toEqual({ jobId: 'j9' });
+    const job = { id: 'j9', sourceId: s.id, total: 1, done: 1, status: 'finished', results: [] };
+    jest.spyOn(importSvc, 'getImportJob').mockImplementation((id: unknown) => (id === 'j9' ? job : undefined));
+    expect((await (await admin('GET', '/import-jobs/j9')).json()).data).toEqual(job);
+    expect((await admin('GET', '/import-jobs/zz')).status).toBe(404);
+  });
+});

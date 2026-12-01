@@ -4,9 +4,11 @@ import { getDb } from '../db';
 import { authMiddleware, adminMiddleware } from '../middleware/auth';
 import { successResponse, errorResponse } from '../utils/response';
 import { listSources, createSource, updateSource, deleteSource, getSource, type OpdsSource } from '../services/opds-client/sources';
-import { opdsFetch, OpdsFetchError } from '../services/opds-client/fetch';
-import { parseFeed, parseOpenSearch, OpdsParseError, type ParsedFeed } from '../services/opds-client/parse';
+import { opdsFetch } from '../services/opds-client/fetch';
+import { opdsErrorReason } from '../services/opds-client/errors';
+import { parseFeed, parseOpenSearch, type ParsedFeed } from '../services/opds-client/parse';
 import { annotateLibraryMatches } from '../services/opds-client/library-match';
+import { startImport, getImportJob, ImportBusyError } from '../services/opds-client/import';
 
 // 外部 OPDS 书源管理：仅管理员，且任何接口都不返回密码
 const router = Router();
@@ -60,23 +62,9 @@ router.delete('/:id', (req: Request, res: Response) => {
 
 // ---- 浏览 / 搜索 / 封面 / 连接测试 ----
 
-function fetchErrorReason(err: unknown): string | null {
-  if (err instanceof OpdsParseError) return '不是 OPDS 目录';
-  if (!(err instanceof OpdsFetchError)) return null;
-  switch (err.code) {
-    case 'auth': return '用户名或密码不对';
-    case 'timeout': return '连接超时';
-    case 'network': return '连不上';
-    case 'not_found': return '书源里没有这个地址';
-    case 'too_large': return '书源返回的内容太大';
-    case 'bad_url': return '书源地址不合法';
-    default: return `书源返回错误（HTTP ${err.status ?? '?'}）`;
-  }
-}
-
 // 书源出错统一转 502；其他异常（Express 4 不接 async 抛错）转 500
 function sendUpstreamError(res: Response, err: unknown): void {
-  const reason = fetchErrorReason(err);
+  const reason = opdsErrorReason(err);
   if (!reason) { errorResponse(res, 500, 'INTERNAL_ERROR', '服务器内部错误'); return; }
   errorResponse(res, 502, 'UPSTREAM_ERROR', reason);
 }
@@ -182,10 +170,45 @@ router.post('/:id/test', safe(async (req: Request, res: Response) => {
     const feed = await loadFeed(source, source.url);
     successResponse(res, { ok: true, title: feed.title });
   } catch (err) {
-    const reason = fetchErrorReason(err);
+    const reason = opdsErrorReason(err);
     if (!reason) { errorResponse(res, 500, 'INTERNAL_ERROR', '服务器内部错误'); return; }
     successResponse(res, { ok: false, reason });
   }
 }));
+
+// ---- 导入到书库（后台任务） ----
+
+const importItemSchema = z.object({
+  title: z.string().max(500),
+  authors: z.array(z.string().max(200)).max(50),
+  summary: z.string().max(20000).optional(),
+  categories: z.array(z.string().max(200)).max(50),
+  cover: z.string().max(2000).optional(),
+  download: z.object({ href: z.string().min(1).max(2000), format: z.enum(['epub', 'txt', 'pdf', 'umd']) }),
+});
+const importSchema = z.object({ items: z.array(importItemSchema).min(1).max(200) });
+
+router.post('/:id/import', (req: Request, res: Response) => {
+  const parsed = importSchema.safeParse(req.body);
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '要导入的书不合法（一次 1–200 本）'); return; }
+  const db = getDb();
+  const source = getSource(db, String(req.params.id));
+  if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+  try {
+    successResponse(res, startImport(db, source, parsed.data.items, req.user!.userId), '已开始导入');
+  } catch (err) {
+    if (err instanceof ImportBusyError) {
+      res.status(409).json({ success: false, code: 'BUSINESS_CONFLICT', message: '已有导入任务在运行', data: { jobId: err.jobId } });
+      return;
+    }
+    throw err;
+  }
+});
+
+router.get('/import-jobs/:jobId', (req: Request, res: Response) => {
+  const job = getImportJob(String(req.params.jobId));
+  if (!job) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '导入任务不存在'); return; }
+  successResponse(res, job);
+});
 
 export default router;
