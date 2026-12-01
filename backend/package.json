@@ -1,6 +1,6 @@
 {
   "name": "novel-reader-backend",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "description": "NAS Novel Reader Backend",
   "main": "dist/index.js",
   "scripts": {
