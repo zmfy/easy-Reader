@@ -40,7 +40,6 @@
     <div v-if="testResult" class="test-result" :class="testResult.ok ? 'is-ok' : 'is-fail'" role="status">
       {{ testResult.ok ? `连接成功：${testResult.title}` : `连接失败：${testResult.reason}` }}
     </div>
-    <div class="form-hint">「测试连接」会先保存当前填写的内容，再用它连接书源。</div>
 
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
@@ -66,7 +65,6 @@ const emit = defineEmits<{ 'update:modelValue': [boolean]; saved: [OpdsSource] }
 
 const isNarrow = useMediaQuery('(max-width: 768px)')
 
-// 「测试连接」会先保存：新建的书源保存后，弹窗转为编辑这一条
 const current = ref<OpdsSource | null>(null)
 const form = reactive({ name: '', url: '', username: '', password: '' })
 const clearPassword = ref(false)
@@ -122,13 +120,19 @@ async function onSave() {
   }
 }
 
+// 只测试当前填写的内容，不保存（编辑时密码留空 = 用已保存的密码）
 async function onTest() {
   testing.value = true
   testResult.value = null
+  const data: { id?: string; url: string; username: string | null; password?: string | null } = {
+    url: form.url.trim(),
+    username: form.username.trim() || null,
+  }
+  if (current.value) data.id = current.value.id
+  if (clearPassword.value) data.password = null
+  else if (form.password) data.password = form.password
   try {
-    const saved = await save()
-    if (!saved) return
-    const resp = await opdsSourcesApi.test(saved.id)
+    const resp = await opdsSourcesApi.testInline(data)
     testResult.value = resp.data.data!
   } catch (err) {
     testResult.value = { ok: false, reason: errorMessage(err, '请求失败') }

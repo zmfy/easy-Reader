@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, config, flushPromises } from '@vue/test-utils'
 
 vi.mock('@/api/opds-sources', () => ({
@@ -59,5 +59,56 @@ describe('OpdsSources', () => {
     await cards[1].find('input[type="checkbox"]').setValue(true)
     await flushPromises()
     expect(w.text()).toContain('已选 1 本')
+  })
+
+  describe('导入进度读不到时不卡住', () => {
+    const newBook = { kind: 'book', id: 'b', title: '新书', authors: [], categories: [], download: { href: 'http://nas/b.epub', format: 'epub' } }
+    const running = { id: 'j1', sourceId: 's1', total: 1, done: 0, status: 'running', results: [] }
+
+    const submitAndFail = async (pollError: unknown, times: number) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      api.list.mockResolvedValueOnce(ok([source]))
+      api.feed.mockResolvedValue(ok({ title: '我的书库', searchable: false, entries: [newBook] }))
+      api.startImport.mockResolvedValueOnce(ok(running))
+      for (let i = 0; i < times; i++) api.importJob.mockRejectedValueOnce(pollError)
+      const w = mountPage()
+      await flushPromises()
+      await w.find('.opds-book input[type="checkbox"]').setValue(true)
+      await w.findAll('.selection-bar button').find(b => b.text() === '保存到书库')!.trigger('click')
+      await flushPromises()
+      expect(w.find('.import-job .spin').exists()).toBe(true)
+      for (let i = 0; i < times; i++) {
+        await vi.advanceTimersByTimeAsync(2000)
+        await flushPromises()
+      }
+      return w
+    }
+    const expectUsable = async (w: ReturnType<typeof mountPage>) => {
+      expect(w.find('.import-job .spin').exists()).toBe(false)
+      expect(w.text()).toContain('无法获取导入进度，请到书库查看结果')
+      await w.find('.opds-book input[type="checkbox"]').setValue(true)
+      const btn = w.findAll('.selection-bar button').find(b => b.text() === '保存到书库')!
+      expect(btn.attributes('disabled')).toBeUndefined()
+    }
+
+    afterEach(() => { vi.useRealTimers() })
+
+    it('连续 3 次出错后不再显示运行中，可以继续保存', async () => {
+      const w = await submitAndFail(new Error('Network Error'), 3)
+      expect(api.importJob).toHaveBeenCalledTimes(3)
+      await expectUsable(w)
+    })
+
+    it('出错 2 次后恢复：继续轮询', async () => {
+      const w = await submitAndFail(new Error('Network Error'), 2)
+      expect(w.find('.import-job .spin').exists()).toBe(true)
+      expect(w.text()).not.toContain('无法获取导入进度')
+    })
+
+    it('任务不存在（404，服务重启）：立即结束', async () => {
+      const w = await submitAndFail({ response: { status: 404, data: { message: '导入任务不存在' } } }, 1)
+      expect(api.importJob).toHaveBeenCalledTimes(1)
+      await expectUsable(w)
+    })
   })
 })

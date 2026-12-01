@@ -40,7 +40,7 @@
               <IconLoader2 v-if="job.status === 'running'" class="spin" :size="16" :stroke-width="1.75" />
               已完成 {{ job.done }} / {{ job.total }}
             </span>
-            <el-button v-if="job.status === 'finished'" text size="small" class="import-job-close" @click="job = null">关闭</el-button>
+            <el-button v-if="job.status === 'finished'" text size="small" class="import-job-close" @click="job = null; jobNotice = ''">关闭</el-button>
           </div>
           <ul v-if="job.results.length" class="import-results">
             <li v-for="(r, i) in job.results" :key="i" :class="`is-${r.status}`">
@@ -58,6 +58,7 @@
               </template>
             </li>
           </ul>
+          <p v-if="jobNotice" class="note note--warning import-job-notice">{{ jobNotice }}</p>
         </section>
 
         <div class="browse-toolbar">
@@ -217,6 +218,7 @@ const coverLoader = createCoverLoader(path => opdsSourcesApi.image(path).then(r 
 const job = ref<OpdsImportJob | null>(null)
 const jobRunning = computed(() => job.value?.status === 'running')
 const submitting = ref(false)
+const jobNotice = ref('')
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 
@@ -349,6 +351,7 @@ async function startImport(entries: OpdsBookEntry[]) {
   try {
     const resp = await opdsSourcesApi.startImport(s.id, entries.map(toImportItem))
     entries.forEach(e => selected.delete(e.id))
+    jobNotice.value = ''
     job.value = resp.data.data!
     pollJob(job.value.id)
   } catch (err) {
@@ -365,16 +368,25 @@ async function startImport(entries: OpdsBookEntry[]) {
   }
 }
 
-function pollJob(jobId: string, delay = POLL_MS) {
+const POLL_MAX_FAILURES = 3
+
+// 读进度出错：临时错误重试，连续 3 次失败或任务已不存在（404，服务重启）就不再等，让页面能继续用
+function pollJob(jobId: string, delay = POLL_MS, failures = 0) {
   clearTimeout(pollTimer)
   pollTimer = setTimeout(async () => {
     try {
       const resp = await opdsSourcesApi.importJob(jobId)
       if (disposed) return
       job.value = resp.data.data!
+      jobNotice.value = ''
     } catch (err) {
       if (disposed) return
-      ElMessage.error(errorMessage(err, '读取导入进度失败'))
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status !== 404 && failures + 1 < POLL_MAX_FAILURES) { pollJob(jobId, POLL_MS, failures + 1); return }
+      jobNotice.value = '无法获取导入进度，请到书库查看结果'
+      ElMessage.warning(jobNotice.value)
+      if (job.value) job.value = { ...job.value, status: 'finished' }
+      loadCurrent()
       return
     }
     if (job.value.status === 'running') pollJob(jobId)
@@ -442,6 +454,7 @@ onUnmounted(() => {
   color: var(--text-1);
 }
 .import-job-close { margin-left: auto; }
+.import-job-notice { margin: 12px 0 0; }
 .import-results {
   list-style: none;
   margin: 12px 0 0;

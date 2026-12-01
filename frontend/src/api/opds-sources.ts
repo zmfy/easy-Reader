@@ -20,6 +20,10 @@ export const opdsSourcesApi = {
   test: (id: string) =>
     http.post<ApiResponse<{ ok: true; title: string } | { ok: false; reason: string }>>(`/opds-sources/${id}/test`),
 
+  /** 不保存，直接测试表单里的配置；带 id 且不传密码 = 用该书源已保存的密码 */
+  testInline: (data: { id?: string; url: string; username?: string | null; password?: string | null }) =>
+    http.post<ApiResponse<{ ok: true; title: string } | { ok: false; reason: string }>>('/opds-sources/test', data),
+
   feed: (id: string, url?: string) =>
     http.get<ApiResponse<OpdsFeed>>(`/opds-sources/${id}/feed`, { params: url ? { url } : undefined }),
   search: (id: string, q: string) =>

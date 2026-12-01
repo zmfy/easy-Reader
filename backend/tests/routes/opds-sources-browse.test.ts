@@ -51,6 +51,10 @@ beforeAll(async () => {
     if (url.pathname === '/nosearch') return send('<feed xmlns="http://www.w3.org/2005/Atom"><title>无搜索</title></feed>', ATOM);
     if (url.pathname === '/tpl') return send('<feed xmlns="http://www.w3.org/2005/Atom"><title>模板</title><link rel="search" href="/opds/search?q={searchTerms}&amp;c={count}&amp;i={startIndex}&amp;p={startPage}&amp;l={language}&amp;e={inputEncoding}&amp;o={os:optional?}" type="application/atom+xml"/></feed>', ATOM);
     if (url.pathname === '/html') return send('<html></html>', 'text/html');
+    if (url.pathname === '/secret-pw') {
+      if (req.headers.authorization === 'Basic ' + Buffer.from('u:pw').toString('base64')) return send(fixture('easyreader-books.xml'), ATOM);
+      return send('no', 'text/plain', 401);
+    }
     if (url.pathname === '/secret') { if (req.headers.authorization) return send(fixture('easyreader-books.xml'), ATOM); return send('no', 'text/plain', 401); }
     send('nf', 'text/plain', 404);
   });
@@ -173,6 +177,51 @@ describe('书源浏览', () => {
     expect(typeof d.reason).toBe('string');
     db.prepare('UPDATE opds_sources SET url = ? WHERE id = ?').run('http://127.0.0.1:1/opds', sourceId);
     expect((await (await post(`/${sourceId}/test`)).json()).data).toEqual({ ok: false, reason: '连不上' });
+  });
+
+  describe('POST /test：不保存直接测试表单里的配置', () => {
+    const postJson = (body: unknown, role = 'admin') => fetch(base + '/test', {
+      method: 'POST', headers: { ...hdr(role), 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const rows = () => db.prepare('SELECT id, name, url, username, password FROM opds_sources ORDER BY id').all();
+
+    it('成功返回标题，不写书源表', async () => {
+      const before = rows();
+      const r = await postJson({ url: `${upBase}/opds` });
+      expect(r.status).toBe(200);
+      expect((await r.json()).data).toEqual({ ok: true, title: '最近添加' });
+      expect(rows()).toEqual(before);
+    });
+
+    it('认证失败给中文原因', async () => {
+      const r = await postJson({ url: `${upBase}/secret-pw`, username: 'u', password: 'bad' });
+      expect((await r.json()).data).toEqual({ ok: false, reason: '用户名或密码不对' });
+      const ok = await postJson({ url: `${upBase}/secret-pw`, username: 'u', password: 'pw' });
+      expect((await ok.json()).data).toEqual({ ok: true, title: '最近添加' });
+    });
+
+    it('带 id 且密码留空：用这个书源已保存的密码；响应不含密码；不改已保存的配置', async () => {
+      sourcesMod.updateSource(db, sourceId, { url: `${upBase}/opds`, username: 'u', password: 'pw' });
+      const before = rows();
+      const r = await postJson({ id: sourceId, url: `${upBase}/secret-pw`, username: 'u', password: '' });
+      const text = await r.text();
+      expect(JSON.parse(text).data).toEqual({ ok: true, title: '最近添加' });
+      expect(text).not.toContain('"pw"');
+      expect((await (await postJson({ id: sourceId, url: `${upBase}/secret-pw`, username: 'u' })).json()).data.ok).toBe(true);
+      // 不带 id 就没有已保存的密码可用
+      expect((await (await postJson({ url: `${upBase}/secret-pw`, username: 'u' })).json()).data)
+        .toEqual({ ok: false, reason: '用户名或密码不对' });
+      // password: null = 按「清除密码」测试
+      expect((await (await postJson({ id: sourceId, url: `${upBase}/secret-pw`, username: 'u', password: null })).json()).data)
+        .toEqual({ ok: false, reason: '用户名或密码不对' });
+      expect(rows()).toEqual(before);
+    });
+
+    it('地址不合法 422；书源 id 不存在 404；读者 403', async () => {
+      expect((await postJson({ url: 'ftp://x/opds' })).status).toBe(422);
+      expect((await postJson({ id: 'nope', url: `${upBase}/opds` })).status).toBe(404);
+      expect((await postJson({ url: `${upBase}/opds` }, 'user')).status).toBe(403);
+    });
   });
 
   it('OpenSearch 必选参数填默认值，URL 里没有花括号', async () => {

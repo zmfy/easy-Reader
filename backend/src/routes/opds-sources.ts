@@ -167,9 +167,8 @@ router.get('/:id/image', safe(async (req: Request, res: Response) => {
   } catch (err) { sendUpstreamError(res, err); }
 }));
 
-router.post('/:id/test', safe(async (req: Request, res: Response) => {
-  const source = getSource(getDb(), String(req.params.id));
-  if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+// 连接测试：取首页；书源出错以 { ok:false, reason } 返回
+async function sendTestResult(res: Response, source: OpdsSource): Promise<void> {
   try {
     const feed = await loadFeed(source, source.url);
     successResponse(res, { ok: true, title: feed.title });
@@ -178,6 +177,33 @@ router.post('/:id/test', safe(async (req: Request, res: Response) => {
     if (!reason) { errorResponse(res, 500, 'INTERNAL_ERROR', '服务器内部错误'); return; }
     successResponse(res, { ok: false, reason });
   }
+}
+
+// 不保存，直接测试编辑弹窗里填的配置。带 id 且 password 为空串 / 缺省 = 用该书源已保存的密码（同 PUT 的「不改」）；null = 不用密码
+const inlineTestSchema = z.object({
+  id: z.string().max(100).optional(),
+  url: httpUrl,
+  username: z.string().max(200).nullable().optional(),
+  password: z.string().max(500).nullable().optional(),
+});
+
+router.post('/test', safe(async (req: Request, res: Response) => {
+  const parsed = inlineTestSchema.safeParse(req.body);
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '书源地址不合法'); return; }
+  const { id, url, username, password } = parsed.data;
+  let stored: OpdsSource | undefined;
+  if (id) {
+    stored = getSource(getDb(), id);
+    if (!stored) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+  }
+  const usePassword = password === null ? null : (password || stored?.password || null);
+  await sendTestResult(res, { id: id ?? '', name: stored?.name ?? '', url, username: username || null, password: usePassword });
+}));
+
+router.post('/:id/test', safe(async (req: Request, res: Response) => {
+  const source = getSource(getDb(), String(req.params.id));
+  if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+  await sendTestResult(res, source);
 }));
 
 // ---- 导入到书库（后台任务） ----
