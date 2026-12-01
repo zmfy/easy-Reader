@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { getDb } from '../db';
 import { authMiddleware, adminMiddleware } from '../middleware/auth';
 import { successResponse, errorResponse } from '../utils/response';
-import { listSources, createSource, updateSource, deleteSource } from '../services/opds-client/sources';
+import { listSources, createSource, updateSource, deleteSource, getSource, type OpdsSource } from '../services/opds-client/sources';
+import { opdsFetch, OpdsFetchError } from '../services/opds-client/fetch';
+import { parseFeed, parseOpenSearch, OpdsParseError, type ParsedFeed } from '../services/opds-client/parse';
+import { annotateLibraryMatches } from '../services/opds-client/library-match';
 
 // 外部 OPDS 书源管理：仅管理员，且任何接口都不返回密码
 const router = Router();
@@ -53,6 +56,126 @@ router.put('/:id', (req: Request, res: Response) => {
 router.delete('/:id', (req: Request, res: Response) => {
   if (!deleteSource(getDb(), String(req.params.id))) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   successResponse(res, null, '书源已删除');
+});
+
+// ---- 浏览 / 搜索 / 封面 / 连接测试 ----
+
+function fetchErrorReason(err: unknown): string | null {
+  if (err instanceof OpdsParseError) return '不是 OPDS 目录';
+  if (!(err instanceof OpdsFetchError)) return null;
+  switch (err.code) {
+    case 'auth': return '用户名或密码不对';
+    case 'timeout': return '连接超时';
+    case 'network': return '连不上';
+    case 'not_found': return '书源里没有这个地址';
+    case 'too_large': return '书源返回的内容太大';
+    case 'bad_url': return '书源地址不合法';
+    default: return `书源返回错误（HTTP ${err.status ?? '?'}）`;
+  }
+}
+
+// 书源出错统一转 502；其他异常（Express 4 不接 async 抛错）转 500
+function sendUpstreamError(res: Response, err: unknown): void {
+  const reason = fetchErrorReason(err);
+  if (!reason) { errorResponse(res, 500, 'INTERNAL_ERROR', '服务器内部错误'); return; }
+  errorResponse(res, 502, 'UPSTREAM_ERROR', reason);
+}
+
+// 先 trim：带 BOM / 前导空白的 feed 也是合法的
+async function loadFeed(source: OpdsSource, url: string): Promise<ParsedFeed> {
+  const { body, finalUrl } = await opdsFetch(source, url, { kind: 'feed' });
+  return parseFeed(body.toString('utf8').trim(), finalUrl);
+}
+
+const SEARCH_CACHE_MS = 10 * 60 * 1000;
+const searchTemplateCache = new Map<string, { template: string; at: number }>();
+const cacheKey = (s: OpdsSource) => `${s.id}|${s.url}`;
+const hasPlaceholder = (u: string) => /\{searchTerms\}|%7BsearchTerms%7D/i.test(u);
+const cachedTemplate = (s: OpdsSource): string | undefined => {
+  const hit = searchTemplateCache.get(cacheKey(s));
+  return hit && Date.now() - hit.at < SEARCH_CACHE_MS ? hit.template : undefined;
+};
+
+// searchDescription 可能是 OpenSearch 描述地址，也可能已经是 Atom 搜索模板
+async function resolveSearchTemplate(source: OpdsSource, description: string): Promise<string | undefined> {
+  if (hasPlaceholder(description)) return description.replace(/%7BsearchTerms%7D/gi, '{searchTerms}');
+  const { body, finalUrl } = await opdsFetch(source, description, { kind: 'feed' });
+  return parseOpenSearch(body.toString('utf8').trim(), finalUrl);
+}
+
+function fillTemplate(template: string, q: string): string {
+  return template
+    .replace(/\{searchTerms\}/g, encodeURIComponent(q))
+    .replace(/\{startPage\?\}/g, '1')
+    .replace(/\{[A-Za-z:]+\?\}/g, '');
+}
+
+function feedPayload(db: ReturnType<typeof getDb>, feed: ParsedFeed, searchable: boolean) {
+  const books = annotateLibraryMatches(db, feed.entries.filter(e => e.kind === 'book') as never[]);
+  let i = 0;
+  const entries = feed.entries.map(e => (e.kind === 'book' ? books[i++] : e));
+  return { title: feed.title, entries, next: feed.next, prev: feed.prev, searchable };
+}
+
+router.get('/:id/feed', async (req: Request, res: Response) => {
+  const db = getDb();
+  const source = getSource(db, String(req.params.id));
+  if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+  const url = typeof req.query.url === 'string' && req.query.url ? req.query.url : source.url;
+  try {
+    const feed = await loadFeed(source, url);
+    successResponse(res, feedPayload(db, feed, !!feed.searchDescription || !!cachedTemplate(source)));
+  } catch (err) { sendUpstreamError(res, err); }
+});
+
+router.get('/:id/search', async (req: Request, res: Response) => {
+  const db = getDb();
+  const source = getSource(db, String(req.params.id));
+  if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (!q) { errorResponse(res, 422, 'VALIDATION_ERROR', '请输入搜索关键字'); return; }
+  try {
+    let template = cachedTemplate(source);
+    if (!template) {
+      const root = await loadFeed(source, source.url);
+      template = root.searchDescription ? await resolveSearchTemplate(source, root.searchDescription) : undefined;
+      if (template) searchTemplateCache.set(cacheKey(source), { template, at: Date.now() });
+    }
+    if (!template) { errorResponse(res, 422, 'VALIDATION_ERROR', '这个书源不支持搜索'); return; }
+    const feed = await loadFeed(source, fillTemplate(template, q));
+    successResponse(res, feedPayload(db, feed, true));
+  } catch (err) { sendUpstreamError(res, err); }
+});
+
+router.get('/:id/image', async (req: Request, res: Response) => {
+  const source = getSource(getDb(), String(req.params.id));
+  if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+  const url = typeof req.query.url === 'string' ? req.query.url : '';
+  if (!url) { errorResponse(res, 422, 'VALIDATION_ERROR', '缺少图片地址'); return; }
+  try {
+    const { body, contentType } = await opdsFetch(source, url, { kind: 'image' });
+    if (!/^image\//i.test(contentType)) { errorResponse(res, 415, 'UNSUPPORTED_MEDIA_TYPE', '这不是图片'); return; }
+    res.set({
+      'Content-Type': contentType,
+      'Cache-Control': 'private, max-age=86400',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    });
+    res.send(body);
+  } catch (err) { sendUpstreamError(res, err); }
+});
+
+router.post('/:id/test', async (req: Request, res: Response) => {
+  const source = getSource(getDb(), String(req.params.id));
+  if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
+  try {
+    const feed = await loadFeed(source, source.url);
+    successResponse(res, { ok: true, title: feed.title });
+  } catch (err) {
+    const reason = fetchErrorReason(err);
+    if (!reason) { errorResponse(res, 500, 'INTERNAL_ERROR', '服务器内部错误'); return; }
+    successResponse(res, { ok: false, reason });
+  }
 });
 
 export default router;

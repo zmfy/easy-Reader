@@ -26,7 +26,7 @@ export interface CandidateGroups {
   title_author_groups: ScannedBook[][];
 }
 
-const AUTHOR_TITLE_DISTANCE_THRESHOLD = 5;
+export const AUTHOR_TITLE_DISTANCE_THRESHOLD = 5;
 
 /**
  * Cluster scanned books into hard/soft duplicate candidate groups.
