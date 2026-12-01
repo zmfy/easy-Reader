@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:dc="http://purl.org/dc/terms/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+<id>urn:easyreader:recent</id>
+<title>最近添加</title>
+<updated>2026-12-01T00:00:00Z</updated>
+<author><name>easyReader</name></author>
+<link rel="self" href="/opds/recent?page=2" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+<link rel="start" href="/opds" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+<link rel="search" href="/opds/opensearch.xml" type="application/opensearchdescription+xml"/>
+<link rel="up" href="/opds" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+<link rel="first" href="/opds/recent?page=1" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+<link rel="previous" href="/opds/recent?page=1" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+<link rel="next" href="/opds/recent?page=3" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+<opensearch:totalResults>120</opensearch:totalResults>
+<opensearch:itemsPerPage>50</opensearch:itemsPerPage>
+<opensearch:startIndex>51</opensearch:startIndex>
+<entry>
+<id>urn:easyreader:book:b1</id>
+<title>三体</title>
+<updated>2026-12-01T00:00:00Z</updated>
+<dc:language>zh</dc:language>
+<author><name>刘慈欣</name></author>
+<category term="科幻/长篇" label="科幻/长篇"/>
+<summary type="text">地球文明与三体文明的接触。
+第二行</summary>
+<link rel="http://opds-spec.org/image" href="/api/books/b1/cover.jpg" type="image/jpeg"/>
+<link rel="http://opds-spec.org/image/thumbnail" href="/api/books/b1/cover.jpg" type="image/jpeg"/>
+<link rel="http://opds-spec.org/acquisition" href="/opds/books/b1/file.epub" type="application/epub+zip" title="EPUB"/>
+<link rel="http://opds-spec.org/acquisition" href="/opds/books/b1/file.txt" type="text/plain" title="TXT"/>
+</entry>
+<entry>
+<id>urn:easyreader:book:b2</id>
+<title>无名氏的书</title>
+<updated>2026-12-01T00:00:00Z</updated>
+<dc:language>zh</dc:language>
+<link rel="http://opds-spec.org/acquisition" href="/opds/books/b2/file.txt" type="text/plain"/>
+</entry>
+</feed>
