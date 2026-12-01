@@ -5,15 +5,16 @@
         <el-tag type="primary" size="small">AI 整理目录</el-tag>
         <span class="book-title">{{ payload.original.title }}</span>
       </div>
-      <router-link
-        v-if="!readOnly"
-        class="preview-link"
-        :to="`/reader/${payload.organized.book_id}`"
-        target="_blank"
-      >
+      <button v-if="!readOnly" type="button" class="preview-link" @click="previewVisible = true">
         <IconEye :size="15" :stroke-width="1.75" />预览整理版
-      </router-link>
+      </button>
     </div>
+    <OrganizedTocDialog
+      v-model="previewVisible"
+      :title="payload.organized.title"
+      :chapter-count="payload.organized.chapter_count"
+      :rows="organizedRows"
+    />
 
     <div class="meta">
       <span>发起人 {{ payload.requested_by.username }}</span>
@@ -64,6 +65,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { IconEye } from '@tabler/icons-vue'
+import OrganizedTocDialog from './OrganizedTocDialog.vue'
 import { diffToc, type TocDiffKind, type TocDiffRow } from '@/utils/toc-diff'
 import { ORGANIZE_DECISION_LABELS } from '@/utils/scan-review'
 import type { OrganizeDecision, OrganizedDuplicatePayload } from '@/types'
@@ -85,6 +87,9 @@ const counts = computed(() => {
   for (const r of rows.value) c[r.kind]++
   return c
 })
+// 预览整理版：只看整理后的目录（弹出层，不开新窗口）
+const previewVisible = ref(false)
+const organizedRows = computed(() => rows.value.filter(r => r.organized !== undefined))
 const changedCount = computed(() => rows.value.length - counts.value.same)
 const onlyChanged = ref(true)
 const visibleRows = computed(() => onlyChanged.value ? rows.value.filter(r => r.kind !== 'same') : rows.value)
@@ -120,6 +125,11 @@ function onChange(v: string | number | boolean | undefined): void {
   font-size: 13px;
   color: var(--accent);
   text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
 }
 .preview-link:hover { text-decoration: underline; }
 .meta {
