@@ -1,0 +1,85 @@
+import { randomUUID } from 'crypto';
+import type Database from 'better-sqlite3';
+
+// 外部 OPDS 书源。密码只在服务内部（取数时）用，对外一律只给 has_password
+export interface OpdsSource {
+  id: string;
+  name: string;
+  url: string;
+  username: string | null;
+  password: string | null;
+}
+
+export interface OpdsSourceView {
+  id: string;
+  name: string;
+  url: string;
+  username: string | null;
+  has_password: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OpdsSourceInput {
+  name: string;
+  url: string;
+  username?: string | null;
+  password?: string | null;
+}
+
+export interface OpdsSourcePatch {
+  name?: string;
+  url?: string;
+  username?: string | null;
+  // 空串或不传 = 不改，null = 清除
+  password?: string | null;
+}
+
+interface Row extends OpdsSource { created_at: string; updated_at: string }
+
+function toView(row: Row): OpdsSourceView {
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    username: row.username,
+    has_password: !!row.password,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function viewById(db: Database.Database, id: string): OpdsSourceView | undefined {
+  const row = db.prepare('SELECT * FROM opds_sources WHERE id = ?').get(id) as Row | undefined;
+  return row ? toView(row) : undefined;
+}
+
+export function listSources(db: Database.Database): OpdsSourceView[] {
+  const rows = db.prepare('SELECT * FROM opds_sources ORDER BY created_at, name').all() as Row[];
+  return rows.map(toView);
+}
+
+export function getSource(db: Database.Database, id: string): OpdsSource | undefined {
+  return db.prepare('SELECT id, name, url, username, password FROM opds_sources WHERE id = ?').get(id) as OpdsSource | undefined;
+}
+
+export function createSource(db: Database.Database, input: OpdsSourceInput): OpdsSourceView {
+  const id = randomUUID();
+  db.prepare('INSERT INTO opds_sources (id, name, url, username, password) VALUES (?, ?, ?, ?, ?)')
+    .run(id, input.name, input.url, input.username || null, input.password || null);
+  return viewById(db, id)!;
+}
+
+export function updateSource(db: Database.Database, id: string, input: OpdsSourcePatch): OpdsSourceView | undefined {
+  const cur = getSource(db, id);
+  if (!cur) return undefined;
+  const password = input.password === null ? null : input.password ? input.password : cur.password;
+  const username = input.username === undefined ? cur.username : input.username || null;
+  db.prepare('UPDATE opds_sources SET name = ?, url = ?, username = ?, password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .run(input.name ?? cur.name, input.url ?? cur.url, username, password, id);
+  return viewById(db, id);
+}
+
+export function deleteSource(db: Database.Database, id: string): boolean {
+  return db.prepare('DELETE FROM opds_sources WHERE id = ?').run(id).changes > 0;
+}

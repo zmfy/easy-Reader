@@ -355,6 +355,21 @@ function initSchema(): void {
   try { database.exec('ALTER TABLE books ADD COLUMN organized_from TEXT'); } catch { /* column exists */ }
   try { database.exec('ALTER TABLE books ADD COLUMN organized_job_id TEXT'); } catch { /* column exists */ }
   try { database.exec("ALTER TABLE scan_batches ADD COLUMN kind TEXT DEFAULT 'scan'"); } catch { /* column exists */ }
+
+  // 外部书源（OPDS 客户端）：书源表 + 书籍的导入来源（删书源不删书，所以名称冗余一份）
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS opds_sources (
+      id TEXT PRIMARY KEY,
+      name TEXT UNIQUE NOT NULL,
+      url TEXT NOT NULL,
+      username TEXT,
+      password TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  try { database.exec('ALTER TABLE books ADD COLUMN import_source_id TEXT'); } catch { /* column exists */ }
+  try { database.exec('ALTER TABLE books ADD COLUMN import_source_name TEXT'); } catch { /* column exists */ }
   database.exec(`
     CREATE TABLE IF NOT EXISTS txt_organize_jobs (
       id TEXT PRIMARY KEY,

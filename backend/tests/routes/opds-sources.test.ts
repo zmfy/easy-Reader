@@ -1,0 +1,113 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import express from 'express';
+import type { AddressInfo } from 'net';
+import type { Server } from 'http';
+
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'opds-sources-'));
+process.env.DATA_DIR = DATA;
+
+// 认证：x-test-user 指定当前用户，x-test-role 指定角色
+jest.mock('../../src/middleware/auth', () => {
+  const actual = jest.requireActual('../../src/middleware/auth');
+  const fake = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const user = req.header('x-test-user');
+    if (!user) { res.status(401).json({ success: false }); return; }
+    (req as unknown as { user: unknown }).user = { userId: user, role: req.header('x-test-role') || 'user', type: 'access' };
+    next();
+  };
+  return { ...actual, authMiddleware: fake };
+});
+
+/* eslint-disable @typescript-eslint/no-var-requires */
+const sourcesRoutes = require('../../src/routes/opds-sources').default;
+const { getDb } = require('../../src/db');
+/* eslint-enable @typescript-eslint/no-var-requires */
+
+let server: Server;
+let base: string;
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/opds-sources', sourcesRoutes);
+  await new Promise<void>(r => { server = app.listen(0, () => r()); });
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/opds-sources`;
+});
+afterAll(async () => { await new Promise<void>(r => server.close(() => r())); });
+
+const db = getDb();
+beforeEach(() => {
+  db.prepare('DELETE FROM opds_sources').run();
+  db.prepare("DELETE FROM books WHERE id = 'imp-book'").run();
+});
+
+const send = (method: string, url: string, role: string, body?: unknown) => fetch(base + url, {
+  method,
+  headers: { 'content-type': 'application/json', 'x-test-user': 'u', 'x-test-role': role },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+const admin = (method: string, url: string, body?: unknown) => send(method, url, 'admin', body);
+
+describe('书源管理', () => {
+  it('管理员增删改查，响应里没有 password 字段', async () => {
+    const c = await admin('POST', '', { name: '我的库', url: 'https://x.example/opds', username: 'bob', password: 'secret' });
+    expect(c.status).toBe(201);
+    const created = (await c.json()).data;
+    expect(created).toMatchObject({ name: '我的库', url: 'https://x.example/opds', username: 'bob', has_password: true });
+    expect(created).not.toHaveProperty('password');
+
+    const list = (await (await admin('GET', '')).json()).data;
+    expect(list).toHaveLength(1);
+    expect(list[0]).not.toHaveProperty('password');
+    expect(list[0].has_password).toBe(true);
+
+    let u = (await (await admin('PUT', `/${created.id}`, { name: '改名', password: '' })).json()).data;
+    expect(u.name).toBe('改名');
+    expect(u.has_password).toBe(true);
+    expect(u).not.toHaveProperty('password');
+    expect((db.prepare('SELECT password FROM opds_sources WHERE id = ?').get(created.id) as { password: string }).password).toBe('secret');
+
+    u = (await (await admin('PUT', `/${created.id}`, { password: null })).json()).data;
+    expect(u.has_password).toBe(false);
+
+    expect((await admin('PUT', '/nope', { name: 'x' })).status).toBe(404);
+    expect((await admin('DELETE', `/${created.id}`)).status).toBe(200);
+    expect((await admin('DELETE', `/${created.id}`)).status).toBe(404);
+    expect((await (await admin('GET', '')).json()).data).toHaveLength(0);
+  });
+
+  it('读者 403', async () => {
+    expect((await send('GET', '', 'user')).status).toBe(403);
+    expect((await send('POST', '', 'user', { name: 'a', url: 'https://a.example' })).status).toBe(403);
+    expect((await send('PUT', '/x', 'user', { name: 'a' })).status).toBe(403);
+    expect((await send('DELETE', '/x', 'user')).status).toBe(403);
+  });
+
+  it('url 不是 http(s) 时 422', async () => {
+    for (const url of ['ftp://x', 'javascript:alert(1)']) {
+      const r = await admin('POST', '', { name: 'bad', url });
+      expect(r.status).toBe(422);
+      expect((await r.json()).code).toBe('VALIDATION_ERROR');
+    }
+    const ok = (await (await admin('POST', '', { name: 'ok', url: 'http://a.example/opds' })).json()).data;
+    expect((await admin('PUT', `/${ok.id}`, { url: 'ftp://x' })).status).toBe(422);
+  });
+
+  it('名称重复 409', async () => {
+    await admin('POST', '', { name: 'dup', url: 'https://a.example' });
+    const r = await admin('POST', '', { name: 'dup', url: 'https://b.example' });
+    expect(r.status).toBe(409);
+    expect((await r.json()).code).toBe('BUSINESS_CONFLICT');
+    const other = (await (await admin('POST', '', { name: 'other', url: 'https://c.example' })).json()).data;
+    expect((await admin('PUT', `/${other.id}`, { name: 'dup' })).status).toBe(409);
+  });
+
+  it('删除书源不删已导入的书', async () => {
+    const s = (await (await admin('POST', '', { name: 'src', url: 'https://a.example' })).json()).data;
+    db.prepare("INSERT INTO books (id, title, file_path, file_format, file_size, import_source_id, import_source_name) VALUES ('imp-book', 't', '/x.epub', 'epub', 1, ?, 'src')").run(s.id);
+    expect((await admin('DELETE', `/${s.id}`)).status).toBe(200);
+    const row = db.prepare("SELECT import_source_id, import_source_name FROM books WHERE id = 'imp-book'").get() as { import_source_id: string; import_source_name: string };
+    expect(row).toEqual({ import_source_id: s.id, import_source_name: 'src' });
+  });
+});
