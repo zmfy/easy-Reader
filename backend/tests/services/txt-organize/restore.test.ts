@@ -13,7 +13,7 @@ fs.mkdirSync(path.join(process.env.DATA_DIR, 'covers'), { recursive: true });
 // requestOrganize 要求已配置 AI；worker 不会真跑（测试里新建的任务立刻删掉）
 jest.mock('../../../src/ai/ai-manager', () => ({
   isAiConfigured: () => true,
-  aiManager: { chat: async () => { throw new Error('不应调用 AI'); } },
+  aiManager: { isWebSearchEnabled: () => false, chat: async () => { throw new Error('不应调用 AI'); } },
 }));
 
 /* eslint-disable @typescript-eslint/no-var-requires */

@@ -18,6 +18,7 @@ let mockVolumeFail = false;
 jest.mock('../../../src/ai/ai-manager', () => ({
   isAiConfigured: () => mockAiConfigured,
   aiManager: {
+    isWebSearchEnabled: () => false,
     chat: async (prompt: string) => {
       if (prompt.includes('全书目录提纲')) {
         if (mockVolumeFail) throw new Error('定卷请求失败');

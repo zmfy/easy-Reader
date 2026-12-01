@@ -393,6 +393,8 @@ function initSchema(): void {
       PRIMARY KEY (book_id, file_size)
     );
   `);
+  // 发起整理时是否允许联网查询分卷（管理员勾选）
+  try { database.exec('ALTER TABLE txt_organize_jobs ADD COLUMN web_search INTEGER DEFAULT 0'); } catch { /* column exists */ }
   database.prepare("UPDATE txt_organize_jobs SET status = 'pending' WHERE status = 'running'").run();
 
   // 后台任务通知（铃铛）：填充每批完成 / 暂停 / 完成、采纳完成、扫描生成审核批次
