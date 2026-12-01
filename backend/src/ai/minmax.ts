@@ -49,15 +49,21 @@ const minmaxPlugin: AiPlugin = {
   name: 'minmax',
   label: 'MiniMax',
   // 听书（ttsEnabled / ttsModel / ttsVoice）：语音合成见 services/tts.ts，与当前选中的 AI 插件无关
-  fields: ['apiKey', 'model', 'reasoningEffort', 'ttsEnabled', 'ttsModel', 'ttsVoice'],
+  fields: ['apiKey', 'model', 'reasoningEffort', 'webSearch', 'ttsEnabled', 'ttsModel', 'ttsVoice'],
   placeholders: {
     model: 'MiniMax-M3.1-Flash / MiniMax-M3',
     reasoningEffort: '默认（max）',
+    webSearch: '关闭',
     ttsEnabled: '关闭',
     ttsModel: 'speech-2.8-turbo',
     ttsVoice: '电台男主播',
   },
   options: {
+    // 联网搜索：开启后单本操作（整理定卷）走 searchChat；是否联网由 aiManager.isWebSearchEnabled 统一判断
+    webSearch: [
+      { value: '', label: '关闭' },
+      { value: 'on', label: '开启' },
+    ],
     ttsEnabled: [
       { value: '', label: '关闭' },
       { value: 'on', label: '开启（阅读器显示「听书」）' },

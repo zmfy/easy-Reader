@@ -119,9 +119,10 @@ export const aiManager = {
     return active.plugin.classifyBook(bookInfo, active.config);
   },
 
-  /** 当前插件能否联网搜索后作答 */
-  supportsWebSearch(db: Database.Database): boolean {
-    return !!getActivePlugin(db)?.plugin.searchChat;
+  /** 设置里开启了联网搜索，且当前插件支持（只有 MiniMax 实现了 searchChat） */
+  isWebSearchEnabled(db: Database.Database): boolean {
+    const active = getActivePlugin(db);
+    return !!active?.plugin.searchChat && active.config.webSearch === 'on';
   },
 
   /** 联网搜索后作答；插件不支持时抛错 */

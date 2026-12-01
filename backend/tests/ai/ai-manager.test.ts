@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { aiPlugins, isAiConfigured, getAiConfigWarning } from '../../src/ai/ai-manager';
+import { aiManager, aiPlugins, isAiConfigured, getAiConfigWarning } from '../../src/ai/ai-manager';
 
 function makeDb(settings: Record<string, string> = {}): Database.Database {
   const d = new Database(':memory:');
@@ -66,5 +66,29 @@ describe('aiPlugins registry', () => {
 describe('isAiConfigured with ollama', () => {
   it('true once ollama is selected (no apiKey required)', () => {
     expect(isAiConfigured(makeDb({ ai_plugin: 'ollama' }))).toBe(true);
+  });
+});
+
+describe('aiManager.isWebSearchEnabled', () => {
+  it('false for minmax when the setting is not turned on', () => {
+    expect(aiManager.isWebSearchEnabled(makeDb({ ai_plugin: 'minmax', ai_minmax_apiKey: 'k' }))).toBe(false);
+  });
+
+  it('true for minmax when the setting is on', () => {
+    expect(aiManager.isWebSearchEnabled(makeDb({ ai_plugin: 'minmax', ai_minmax_apiKey: 'k', ai_minmax_webSearch: 'on' }))).toBe(true);
+  });
+
+  it('false when the active plugin cannot search, even if a stale minmax setting is on', () => {
+    expect(aiManager.isWebSearchEnabled(makeDb({ ai_plugin: 'deepseek', ai_deepseek_apiKey: 'k', ai_minmax_webSearch: 'on' }))).toBe(false);
+  });
+
+  it('false when no plugin is selected', () => {
+    expect(aiManager.isWebSearchEnabled(makeDb())).toBe(false);
+  });
+
+  it('minmax exposes the webSearch field as an off / on dropdown', () => {
+    const minmax = aiPlugins.find(p => p.name === 'minmax')!;
+    expect(minmax.fields).toContain('webSearch');
+    expect(minmax.options?.webSearch?.map(o => o.value)).toEqual(['', 'on']);
   });
 });
