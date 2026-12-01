@@ -115,8 +115,9 @@ export function isBlockedAddress(ip: string): boolean {
   const first6Zero = g.slice(0, 6).every((x) => x === 0);
   if (first6Zero) return true; // ::/96：:: ::1 及 IPv4 兼容地址一律拦截
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return v4Of(g[6], g[7]); // IPv4 映射
-  if (g[0] === 0x64 && g[1] === 0xff9b && (g.slice(2, 6).every((x) => x === 0) || g[2] === 1)) {
-    return v4Of(g[6], g[7]); // NAT64 64:ff9b::/96 与 64:ff9b:1::/48
+  if (g[0] === 0x64 && g[1] === 0xff9b) {
+    if (g[2] === 1) return true; // 64:ff9b:1::/48 本地专用前缀（RFC 8215），整段拦截
+    if (g.slice(2, 6).every((x) => x === 0)) return v4Of(g[6], g[7]); // NAT64 64:ff9b::/96
   }
   if (g[0] === 0x2002) return v4Of(g[1], g[2]); // 6to4
   return (g[0] & 0xfe00) === 0xfc00 // fc00::/7
