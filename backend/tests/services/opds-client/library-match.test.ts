@@ -59,8 +59,7 @@ describe('annotateLibraryMatches', () => {
     expect(r2.sameName).toBeUndefined();
   });
 
-  it('整理版 / 重复书 / 损坏书不参与', () => {
-    addBook('m-1', '三体', '刘慈欣', { organized_from: 'x' });
+  it('重复书 / 损坏书不参与', () => {
     addBook('m-2', '三体', '刘慈欣', { duplicate_of: 'm-9' });
     addBook('m-3', '三体', '刘慈欣', { status: 'corrupted' });
     const [r] = annotateLibraryMatches(db, [entry('三体', ['刘慈欣'])]);
@@ -68,5 +67,29 @@ describe('annotateLibraryMatches', () => {
     expect(r.sameName).toBeUndefined();
     addBook('m-4', '三体', '刘慈欣', { status: 'encoding_fixed' });
     expect(annotateLibraryMatches(db, [entry('三体', ['刘慈欣'])])[0].inLibrary).toEqual({ bookId: 'm-4' });
+  });
+
+  it('AI 整理版是书库里可见的那一本，参与比对', () => {
+    addBook('m-1', '剑来', null, { status: 'duplicate', duplicate_of: 'm-2' });
+    addBook('m-2', '剑来', '烽火戏诸侯', { organized_from: 'm-1' });
+    expect(annotateLibraryMatches(db, [entry('剑来', ['烽火戏诸侯'])])[0].inLibrary).toEqual({ bookId: 'm-2' });
+  });
+
+  it('书源给的是清洗后的显示书名（简单书房 OPDS 的 display_title）→ 提示同名，仍可选', () => {
+    addBook('m-1', '0038. 海外中国研究丛书合集——古代篇（十卷本）（享誉全球的海外学者聚焦中国问题，海外中国研究丛书合集发售！）', null);
+    addBook('m-2', '《三国演义》（精校版全本）作者：罗贯中', '罗贯中');
+    const [a, b] = annotateLibraryMatches(db, [
+      entry('0038. 海外中国研究丛书合集——古代篇', []),
+      entry('三国演义', ['罗贯中']),
+    ]);
+    expect(a.inLibrary).toBeUndefined();
+    expect(a.sameName?.bookId).toBe('m-1');
+    expect(b.inLibrary).toBeUndefined();
+    expect(b.sameName?.bookId).toBe('m-2');
+  });
+
+  it('书源条目没有作者时只比书名', () => {
+    addBook('m-1', '三体', '刘慈欣');
+    expect(annotateLibraryMatches(db, [entry('三体', [])])[0].inLibrary).toEqual({ bookId: 'm-1' });
   });
 });
