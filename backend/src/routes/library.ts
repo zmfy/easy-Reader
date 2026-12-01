@@ -41,6 +41,7 @@ import {
   acceptContentMismatch, applySuggestion, countSuggestions, dismissContentMismatch, dismissSuggestions, listSuggestions, listSuggestionBatches,
 } from '../services/ai-suggestions';
 import { getRestoreStatus, restoreOriginal, RestoreError } from '../services/txt-organize/restore';
+import { isImportRunning } from '../services/opds-client/import';
 
 const router = Router();
 
@@ -174,6 +175,11 @@ router.post('/scan', authMiddleware, adminMiddleware, (req: Request, res: Respon
       message: '已有扫描任务在运行',
       data: { activeTaskId: active.id },
     });
+    return;
+  }
+  // 外部书源导入进行中不扫描：否则可能把刚下载、还没入库的文件当成新书
+  if (isImportRunning()) {
+    errorResponse(res, 409, 'BUSINESS_CONFLICT', '正在从外部书源导入，请稍后再扫描');
     return;
   }
 

@@ -8,7 +8,7 @@ import { opdsFetch } from '../services/opds-client/fetch';
 import { opdsErrorReason } from '../services/opds-client/errors';
 import { parseFeed, parseOpenSearch, type ParsedFeed } from '../services/opds-client/parse';
 import { annotateLibraryMatches } from '../services/opds-client/library-match';
-import { startImport, getImportJob, ImportBusyError } from '../services/opds-client/import';
+import { startImport, getImportJob, ImportBusyError, ScanRunningError } from '../services/opds-client/import';
 
 // 外部 OPDS 书源管理：仅管理员，且任何接口都不返回密码
 const router = Router();
@@ -23,8 +23,12 @@ const createSchema = z.object({
 });
 const updateSchema = createSchema.partial();
 
-function isNameConflict(err: unknown): boolean {
-  return err instanceof Error && /UNIQUE constraint failed: opds_sources\.name/.test(err.message);
+// 不用 instanceof Error：jest 下 better-sqlite3 的 SqliteError 可能继承自别的测试文件的 Error，instanceof 会失败
+export function isNameConflict(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const { code, message } = err as { code?: unknown; message?: unknown };
+  return (code === undefined || code === 'SQLITE_CONSTRAINT_UNIQUE')
+    && typeof message === 'string' && /UNIQUE constraint failed: opds_sources\.name/.test(message);
 }
 
 router.get('/', (_req: Request, res: Response) => {
@@ -201,6 +205,7 @@ router.post('/:id/import', (req: Request, res: Response) => {
       res.status(409).json({ success: false, code: 'BUSINESS_CONFLICT', message: '已有导入任务在运行', data: { jobId: err.jobId } });
       return;
     }
+    if (err instanceof ScanRunningError) { errorResponse(res, 409, 'BUSINESS_CONFLICT', err.message); return; }
     throw err;
   }
 });

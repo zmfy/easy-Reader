@@ -13,6 +13,8 @@ import { FINGERPRINT_VERSION } from '../scan-versions';
 import { markFieldsAsEdited } from '../ai-batch-fill';
 import { writeAudit } from '../audit-log';
 import { saveCoverFile } from '../../utils/cover';
+import { assertPathInsideRoot } from '../../utils/path-safe';
+import { hasRunningTask } from '../scan-task';
 import { getCategoryTree, CATEGORY_SEPARATOR, type CategoryNode } from '../../utils/category-tree';
 
 // 从外部 OPDS 书源下载选中的书并直接入库（不走扫描审核）
@@ -55,6 +57,13 @@ export class ImportBusyError extends Error {
   }
 }
 
+export class ScanRunningError extends Error {
+  constructor() {
+    super('正在扫描书库，请稍后再导入');
+    this.name = 'ScanRunningError';
+  }
+}
+
 /** OPDS 分类与分类树完整路径相等，或与唯一一个叶子名相等时，返回完整路径 */
 export function matchCategory(tree: CategoryNode[], categories: string[]): string | null {
   const paths: string[] = [];
@@ -77,9 +86,46 @@ export function matchCategory(tree: CategoryNode[], categories: string[]): strin
   return null;
 }
 
-// 去掉文件名非法字符；过长时截断（文件名上限 255 字节，中文 3 字节一个）
-function cleanName(s: string, max: number): string {
-  return s.replace(/[/\\:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+const MAX_SOURCE_CHARS = 80;
+const MAX_SOURCE_BYTES = 200;
+const MAX_TITLE_CHARS = 120;
+const MAX_NAME_BYTES = 255;
+const AUTHOR_SEP = ' 作者：';
+const DUP_SUFFIX_MAX = ' (999)';
+const MAX_DUP = 999;
+
+const trimEdge = (s: string) => s.replace(/^[.\s]+|[.\s]+$/g, '');
+
+// 按字符截断，同时不超过 maxBytes 个 UTF-8 字节（不拆字符）
+function truncate(s: string, maxChars: number, maxBytes: number): string {
+  let out = '';
+  let bytes = 0;
+  let chars = 0;
+  for (const ch of s) {
+    const b = Buffer.byteLength(ch);
+    if (chars + 1 > maxChars || bytes + b > maxBytes) break;
+    out += ch;
+    bytes += b;
+    chars++;
+  }
+  return out;
+}
+
+// 去掉文件名非法字符与首尾的点和空白（避免 . / .. 跳出目录），再截断
+function cleanName(s: string, maxChars: number, maxBytes = MAX_NAME_BYTES): string {
+  const cleaned = trimEdge(s.replace(/[/\\:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' '));
+  return trimEdge(truncate(cleaned, maxChars, maxBytes));
+}
+
+/** 「<书名> 作者：<作者>」：整个文件名（含 " (999)"、扩展名、.part）不超过 255 字节，先缩短作者再缩短书名 */
+export function bookBaseName(title: string, authors: string[], ext: string): string {
+  const budget = MAX_NAME_BYTES - Buffer.byteLength(`${DUP_SUFFIX_MAX}.${ext}${PART_EXT}`);
+  const t = cleanName(title, MAX_TITLE_CHARS) || '未命名';
+  const a = cleanName(authors.join('、'), Infinity);
+  const authorBudget = budget - Buffer.byteLength(t + AUTHOR_SEP);
+  const shortAuthor = authorBudget > 0 ? cleanName(a, Infinity, authorBudget) : '';
+  if (shortAuthor) return t + AUTHOR_SEP + shortAuthor;
+  return cleanName(t, MAX_TITLE_CHARS, budget) || '未命名';
 }
 
 /** 删 books/外部书源 下所有 .part（服务重启时没下完的临时文件） */
@@ -104,7 +150,7 @@ export function cleanupPartialDownloads(booksDir = BOOKS_DIR): number {
 
 // 占一个不重名的文件名：最终文件不存在，且 .part 用 wx 独占创建成功（并发导入同名书也不会撞）
 function reserveTarget(dir: string, base: string, ext: string): { finalPath: string; partPath: string } {
-  for (let n = 1; ; n++) {
+  for (let n = 1; n <= MAX_DUP; n++) {
     const finalPath = path.join(dir, `${base}${n === 1 ? '' : ` (${n})`}.${ext}`);
     const partPath = finalPath + PART_EXT;
     if (fs.existsSync(finalPath)) continue;
@@ -116,6 +162,7 @@ function reserveTarget(dir: string, base: string, ext: string): { finalPath: str
       throw e;
     }
   }
+  throw new Error(`同名文件超过 ${MAX_DUP} 个: ${base}`);
 }
 
 const IMAGE_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
@@ -140,11 +187,11 @@ export async function importOne(db: Database.Database, source: OpdsSource, item:
   let finalPath: string | null = null;
   try {
     // 1. 目标路径：books/外部书源/<书源名>/<书名> 作者：<作者>.<扩展名>
-    const dir = path.join(BOOKS_DIR, IMPORT_ROOT_NAME, cleanName(source.name, 60) || 'source');
+    const root = path.join(BOOKS_DIR, IMPORT_ROOT_NAME);
+    const dir = path.join(root, cleanName(source.name, MAX_SOURCE_CHARS, MAX_SOURCE_BYTES) || '未命名书源');
+    assertPathInsideRoot(root, dir);
     fs.mkdirSync(dir, { recursive: true });
-    const author = cleanName(authors.join('、'), 40);
-    const base = `${cleanName(title, 60) || 'book'}${author ? ` 作者：${author}` : ''}`;
-    ({ finalPath, partPath } = reserveTarget(dir, base, ext));
+    ({ finalPath, partPath } = reserveTarget(dir, bookBaseName(title, authors, ext), ext));
 
     // 2. 下载到 .part → 改名
     await opdsDownloadToFile(source, item.download.href, partPath);
@@ -195,8 +242,13 @@ export async function importOne(db: Database.Database, source: OpdsSource, item:
     if (item.cover) await saveCover(db, source, id, item.cover);
     return { title, status: 'imported', bookId: id };
   } catch (err) {
-    if (partPath) fs.rmSync(partPath, { force: true });
-    if (finalPath) fs.rmSync(finalPath, { force: true });
+    // 清理失败（如权限）只记日志：importOne 不能抛错，否则会打断整个任务
+    for (const p of [partPath, finalPath]) {
+      if (!p) continue;
+      try { fs.rmSync(p, { force: true }); } catch (e) {
+        console.error('[opds-import] 删除文件失败', p, e instanceof Error ? e.message : e);
+      }
+    }
     const reason = err instanceof ImportFailure ? err.message : opdsErrorReason(err) ?? '保存失败';
     if (!(err instanceof ImportFailure) && !opdsErrorReason(err)) {
       console.error('[opds-import]', err instanceof Error ? err.message : err);
@@ -218,15 +270,28 @@ export async function waitImportJob(id: string): Promise<void> {
   await jobs.get(id)?.promise;
 }
 
+/** 导入进行中（扫描要等它结束：否则扫描可能把刚改名、还没入库的文件当新书） */
+export function isImportRunning(): boolean {
+  return runningJobId !== null;
+}
+
 export function startImport(db: Database.Database, source: OpdsSource, items: ImportItem[], userId: string): ImportJob {
   if (runningJobId) throw new ImportBusyError(runningJobId);
+  if (hasRunningTask()) throw new ScanRunningError();
   const job: ImportJob = { id: randomUUID(), sourceId: source.id, total: items.length, done: 0, status: 'running', results: [] };
   runningJobId = job.id;
   for (const old of [...jobs.keys()].slice(0, Math.max(0, jobs.size - KEEP_FINISHED_JOBS + 1))) jobs.delete(old);
 
   const limit = pLimit(CONCURRENCY);
-  const promise = Promise.all(items.map(item => limit(async () => {
-    const r = await importOne(db, source, item);
+  // allSettled：任何一本出意外都不提前结束任务，所有书处理完才写审计、释放
+  const promise = Promise.allSettled(items.map(item => limit(async () => {
+    let r: ImportResult;
+    try {
+      r = await importOne(db, source, item);
+    } catch (err) {
+      console.error('[opds-import]', err instanceof Error ? err.message : err);
+      r = { title: item.title, status: 'failed', reason: '保存失败' };
+    }
     job.results.push(r);
     job.done++;
   }))).then(() => {

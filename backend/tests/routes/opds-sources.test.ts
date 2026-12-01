@@ -22,6 +22,7 @@ jest.mock('../../src/middleware/auth', () => {
 
 /* eslint-disable @typescript-eslint/no-var-requires */
 const sourcesRoutes = require('../../src/routes/opds-sources').default;
+const { isNameConflict } = require('../../src/routes/opds-sources');
 const { getDb } = require('../../src/db');
 /* eslint-enable @typescript-eslint/no-var-requires */
 
@@ -103,6 +104,14 @@ describe('书源管理', () => {
     expect((await admin('PUT', `/${other.id}`, { name: 'dup' })).status).toBe(409);
   });
 
+  it('isNameConflict 不依赖 instanceof Error（jest 下 SqliteError 可能来自别的 realm）', () => {
+    expect(isNameConflict({ code: 'SQLITE_CONSTRAINT_UNIQUE', message: 'UNIQUE constraint failed: opds_sources.name' })).toBe(true);
+    expect(isNameConflict({ code: 'SQLITE_CONSTRAINT_UNIQUE', message: 'UNIQUE constraint failed: books.id' })).toBe(false);
+    expect(isNameConflict({ message: 'something else' })).toBe(false);
+    expect(isNameConflict(null)).toBe(false);
+    expect(isNameConflict('UNIQUE constraint failed: opds_sources.name')).toBe(false);
+  });
+
   it('删除书源不删已导入的书', async () => {
     const s = (await (await admin('POST', '', { name: 'src', url: 'https://a.example' })).json()).data;
     db.prepare("INSERT INTO books (id, title, file_path, file_format, file_size, import_source_id, import_source_name) VALUES ('imp-book', 't', '/x.epub', 'epub', 1, ?, 'src')").run(s.id);
@@ -143,6 +152,10 @@ describe('导入接口', () => {
     const job = { id: 'j9', sourceId: s.id, total: 1, done: 1, status: 'finished', results: [] };
     jest.spyOn(importSvc, 'getImportJob').mockImplementation((id: unknown) => (id === 'j9' ? job : undefined));
     expect((await (await admin('GET', '/import-jobs/j9')).json()).data).toEqual(job);
+    jest.spyOn(importSvc, 'startImport').mockImplementation(() => { throw new importSvc.ScanRunningError(); });
+    const busy = await admin('POST', `/${s.id}/import`, { items: [book] });
+    expect(busy.status).toBe(409);
+    expect((await busy.json()).message).toBe('正在扫描书库，请稍后再导入');
     expect((await admin('GET', '/import-jobs/zz')).status).toBe(404);
   });
 });

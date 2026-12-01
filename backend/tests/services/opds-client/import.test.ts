@@ -13,9 +13,10 @@ process.env.BOOKS_DIR = BOOKS;
 const { getDb } = require('../../../src/db');
 const {
   importOne, startImport, waitImportJob, getImportJob, matchCategory, cleanupPartialDownloads, ImportBusyError,
+  ScanRunningError, isImportRunning,
 } = require('../../../src/services/opds-client/import');
 const { runScanTask } = require('../../../src/services/scan-walker');
-const { createScanTask } = require('../../../src/services/scan-task');
+const { createScanTask, finishScanTask } = require('../../../src/services/scan-task');
 const { DEFAULT_CATEGORY_TREE } = require('../../../src/utils/category-tree');
 /* eslint-enable @typescript-eslint/no-var-requires */
 import type { OpdsSource } from '../../../src/services/opds-client/sources';
@@ -139,6 +140,41 @@ describe('importOne', () => {
   });
 });
 
+describe('importOne 文件名与目录', () => {
+  it('超长中文书名 + 多作者：文件名按字节截断（含 .part 不超过 255 字节）', async () => {
+    const longTitle = '长'.repeat(130);
+    const authors = Array.from({ length: 10 }, (_, i) => `作者名字很长的人${i}号`);
+    const r = await importOne(db, source, item({ title: longTitle, authors }));
+    expect(r.status).toBe('imported');
+    const file = db.prepare('SELECT file_path FROM books WHERE id = ?').get(r.bookId).file_path as string;
+    const base = path.basename(file);
+    expect(Buffer.byteLength(base + '.part')).toBeLessThanOrEqual(255);
+    expect(Buffer.byteLength(base.replace(/\.epub$/, ' (999).epub.part'))).toBeLessThanOrEqual(255);
+    expect(base.startsWith('长'.repeat(60))).toBe(true);
+    expect(base).not.toContain('\ufffd');
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it('书名不超长时先缩短作者', async () => {
+    const authors = Array.from({ length: 20 }, (_, i) => `作者名字很长的人${i}号`);
+    const r = await importOne(db, source, item({ title: '短书名', authors }));
+    const base = path.basename(db.prepare('SELECT file_path FROM books WHERE id = ?').get(r.bookId).file_path);
+    expect(base.startsWith('短书名 作者：作者名字很长的人0号')).toBe(true);
+    expect(Buffer.byteLength(base.replace(/\.epub$/, ' (999).epub.part'))).toBeLessThanOrEqual(255);
+  });
+
+  it('书源名为 .. 或 . 时落在 外部书源/未命名书源/ 下', async () => {
+    const a = await importOne(db, { ...source, name: '..' }, item());
+    const b = await importOne(db, { ...source, name: ' . ' }, item({ download: { href: `${base}/b/book2.epub`, format: 'epub' } }));
+    expect([a.status, b.status]).toEqual(['imported', 'imported']);
+    const dir = path.join(BOOKS, '外部书源', '未命名书源');
+    for (const r of [a, b]) {
+      expect(path.dirname(db.prepare('SELECT file_path FROM books WHERE id = ?').get(r.bookId).file_path)).toBe(dir);
+    }
+    expect(fs.readdirSync(BOOKS)).toEqual(['外部书源']);
+  });
+});
+
 describe('matchCategory', () => {
   it('matchCategory：完整路径 / 唯一叶子 / 歧义叶子返回 null', () => {
     const tree = [
@@ -179,6 +215,44 @@ describe('startImport', () => {
     expect(logs).toHaveLength(1);
     expect(logs[0].user_id).toBe('admin-1');
     expect(JSON.parse(logs[0].details)).toEqual({ source: '我的/库', imported: 1, exists: 1, failed: 1 });
+  });
+});
+
+describe('导入与扫描互斥、任务不中断', () => {
+  it('扫描任务运行中 startImport 抛 ScanRunningError；导入中 isImportRunning 为真', async () => {
+    const task = createScanTask('u', { mode: 'review', ai_fill: false, full_rescan: false });
+    expect(() => startImport(db, source, [item()], 'admin-1')).toThrow(ScanRunningError);
+    finishScanTask(task.id, 'completed');
+    expect(isImportRunning()).toBe(false);
+    const job = startImport(db, source, [item()], 'admin-1');
+    expect(isImportRunning()).toBe(true);
+    await waitImportJob(job.id);
+    expect(isImportRunning()).toBe(false);
+  });
+
+  it('清理文件出错也不中断任务：所有书都处理完才结束，审计照写', async () => {
+    const realRm = fs.rmSync;
+    const spy = jest.spyOn(fs, 'rmSync').mockImplementation(((p: fs.PathLike, o?: fs.RmOptions) => {
+      if (String(p).includes('坏的')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      return realRm(p, o);
+    }) as typeof fs.rmSync);
+    const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const job = startImport(db, source, [
+        item({ title: '坏的', download: { href: `${base}/b/err500`, format: 'epub' } }),
+        item(),
+        item({ title: '文本', download: { href: `${base}/b/book.txt`, format: 'txt' } }),
+      ], 'admin-1');
+      await waitImportJob(job.id);
+      const done = getImportJob(job.id);
+      expect(done).toMatchObject({ status: 'finished', total: 3, done: 3 });
+      expect(done.results.map((r: { status: string }) => r.status).sort()).toEqual(['failed', 'imported', 'imported']);
+      expect(isImportRunning()).toBe(false);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'opds_import'").get().n).toBe(1);
+    } finally {
+      spy.mockRestore();
+      errSpy.mockRestore();
+    }
   });
 });
 
