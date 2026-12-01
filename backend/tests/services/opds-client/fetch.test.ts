@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { AddressInfo } from 'net';
-import { opdsFetch, opdsDownloadToFile, sameOrigin, OpdsFetchError, _setLimitsForTesting, _resetLimitsForTesting, isBlockedAddress, _setLookupForTesting, _resetLookupForTesting } from '../../../src/services/opds-client/fetch';
+import { opdsFetch, opdsDownloadToFile, sameOrigin, OpdsFetchError, _setLimitsForTesting, _resetLimitsForTesting, isBlockedAddress, makeGuardedLookup, _setLookupForTesting, _setFetchForTesting } from '../../../src/services/opds-client/fetch';
 import type { OpdsSource } from '../../../src/services/opds-client/sources';
 
 let srcServer: http.Server;
@@ -93,7 +93,8 @@ beforeEach(() => {
   srcSeen.length = 0;
   cdnSeen.length = 0;
   _resetLimitsForTesting();
-  _resetLookupForTesting();
+  _setLookupForTesting(null);
+  _setFetchForTesting(null);
 });
 
 const expectCode = async (p: Promise<unknown>, code: string, status?: number) => {
@@ -168,16 +169,12 @@ describe('opdsFetch', () => {
 
   it('同主机 http→https 重定向不带认证', async () => {
     const calls: Array<{ url: string; auth?: string }> = [];
-    const spy = jest.spyOn(global, 'fetch').mockImplementation((async (u: any, init: any) => {
+    _setFetchForTesting((async (u: any, init: any) => {
       calls.push({ url: String(u), auth: init?.headers?.Authorization });
       if (calls.length === 1) return new Response(null, { status: 302, headers: { location: 'https://127.0.0.1:1/opds' } });
       return new Response('ok', { status: 200 });
     }) as any);
-    try {
-      await opdsFetch(mkSource({ url: 'http://127.0.0.1:1/opds' }), 'http://127.0.0.1:1/opds', { kind: 'feed' });
-    } finally {
-      spy.mockRestore();
-    }
+    await opdsFetch(mkSource({ url: 'http://127.0.0.1:1/opds' }), 'http://127.0.0.1:1/opds', { kind: 'feed' });
     expect(calls[0].auth).toBeDefined();
     expect(calls[1].auth).toBeUndefined();
   });
@@ -186,11 +183,11 @@ describe('opdsFetch', () => {
     await expectCode(opdsFetch(mkSource(), `${srcBase}/to-localhost`, { kind: 'feed' }), 'bad_url');
   });
 
-  it('不同主机名解析为公网地址 → 放行且不带认证', async () => {
-    _setLookupForTesting(async () => [{ address: '93.184.216.34' }]);
-    const r = await opdsFetch(mkSource(), `${srcBase}/to-localhost`, { kind: 'feed' });
-    expect(r.body.toString()).toBe('from-cdn');
-    expect(cdnSeen[0].authorization).toBeUndefined();
+  it('DNS 重绑定：连接时解析到回环地址 → bad_url', async () => {
+    _setLookupForTesting(async () => [{ address: '127.0.0.1' }]);
+    const u = `http://rebind.test:${new URL(srcBase).port}/opds`;
+    await expectCode(opdsFetch(mkSource(), u, { kind: 'feed' }), 'bad_url');
+    expect(srcSeen).toHaveLength(0);
   });
 
   it('与书源同主机名的内网地址放行（局域网书源）', async () => {
@@ -254,16 +251,46 @@ describe('sameOrigin', () => {
   });
 });
 
+describe('makeGuardedLookup', () => {
+  const run = (guard: ReturnType<typeof makeGuardedLookup>, host: string, all = true) =>
+    new Promise<{ err: any; res: any }>((resolve) => guard(host, { all }, (err: any, res: any) => resolve({ err, res })));
+
+  it('公网地址放行（all 与单地址两种回调形式）', async () => {
+    const guard = makeGuardedLookup('lan.test', async () => [{ address: '93.184.216.34', family: 4 }]);
+    const r1 = await run(guard, 'cdn.test');
+    expect(r1.err).toBeNull();
+    expect(r1.res).toEqual([{ address: '93.184.216.34', family: 4 }]);
+    const r2 = await new Promise<any>((resolve) => guard('cdn.test', {}, (err: any, a: any, f: any) => resolve({ err, a, f })));
+    expect(r2).toEqual({ err: null, a: '93.184.216.34', f: 4 });
+  });
+
+  it('任一地址为内网 → 报 bad_url', async () => {
+    const guard = makeGuardedLookup('lan.test', async () => [{ address: '8.8.8.8', family: 4 }, { address: '10.0.0.1', family: 4 }]);
+    const r = await run(guard, 'cdn.test');
+    expect(r.err).toBeInstanceOf(OpdsFetchError);
+    expect(r.err.code).toBe('bad_url');
+  });
+
+  it('书源同主机名的内网地址放行', async () => {
+    const guard = makeGuardedLookup('lan.test', async () => [{ address: '192.168.1.5', family: 4 }]);
+    expect((await run(guard, 'lan.test')).err).toBeNull();
+  });
+});
+
 describe('isBlockedAddress', () => {
   it.each([
     '127.0.0.1', '127.8.8.8', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1',
     '169.254.169.254', '0.0.0.0', '100.64.0.1', '100.127.255.255',
     '::1', '::', 'fe80::1', 'fc00::1', 'fd12:3456::1',
     '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:10.0.0.1', '::ffff:a9fe:a9fe',
+    '::127.0.0.1', '::7f00:1', '::a00:1', '64:ff9b::7f00:1', '64:ff9b::10.0.0.1', '64:ff9b:1::a00:1',
+    '2002:7f00:1::1', '2002:a00:1::', '2002:c0a8:101::1', 'fec0::1', 'feff::1', 'ff02::1', 'ff00::',
+    '224.0.0.1', '239.255.255.255', '240.0.0.1', '255.255.255.255', '198.18.0.1', '198.19.255.255',
   ])('拦截 %s', (ip) => expect(isBlockedAddress(ip)).toBe(true));
 
   it.each([
     '8.8.8.8', '93.184.216.34', '172.15.0.1', '172.32.0.1', '100.63.0.1', '100.128.0.1',
     '2606:4700::1111', '::ffff:8.8.8.8', '::ffff:808:808',
+    '2001:4860:4860::8888', '64:ff9b::808:808', '64:ff9b:1::808:808', '2002:808:808::1', '198.17.0.1', '198.20.0.1', '223.255.255.255',
   ])('放行 %s', (ip) => expect(isBlockedAddress(ip)).toBe(false));
 });

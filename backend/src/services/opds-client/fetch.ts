@@ -1,6 +1,7 @@
 import fs from 'fs';
 import dns from 'dns';
 import net from 'net';
+import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici';
 import type { OpdsSource } from './sources';
 
 export type OpdsFetchErrorCode = 'auth' | 'not_found' | 'timeout' | 'too_large' | 'network' | 'bad_url' | 'http';
@@ -60,14 +61,16 @@ export function sameOrigin(a: string, b: string): boolean {
   return oa !== null && oa === ob;
 }
 
-type LookupFn = (hostname: string) => Promise<Array<{ address: string }>>;
+type LookupResult = { address: string; family?: number };
+type LookupFn = (hostname: string) => Promise<LookupResult[]>;
 const defaultLookup: LookupFn = (hostname) => dns.promises.lookup(hostname, { all: true });
 let lookupFn: LookupFn = defaultLookup;
-export function _setLookupForTesting(fn: LookupFn) {
-  lookupFn = fn;
+export function _setLookupForTesting(fn: LookupFn | null) {
+  lookupFn = fn || defaultLookup;
 }
-export function _resetLookupForTesting() {
-  lookupFn = defaultLookup;
+let fetchFn: typeof undiciFetch = undiciFetch;
+export function _setFetchForTesting(fn: typeof undiciFetch | null) {
+  fetchFn = fn || undiciFetch;
 }
 
 // 把 IPv6 文本展开成 8 个 16 位组；失败返回 null
@@ -93,10 +96,15 @@ function isBlockedV4(a: number, b: number): boolean {
     || (a === 169 && b === 254)
     || (a === 172 && b >= 16 && b <= 31)
     || (a === 192 && b === 168)
-    || (a === 100 && b >= 64 && b <= 127);
+    || (a === 100 && b >= 64 && b <= 127)
+    || (a === 198 && (b === 18 || b === 19))
+    || a >= 224; // 组播 224/4 与保留 240/4
 }
 
-// 回环 / 私网 / 链路本地 / 未指定 / CGNAT（含 IPv4 映射的 IPv6）。无法解析的一律拦截
+const v4Of = (hi: number, lo: number) => isBlockedV4(hi >> 8, hi & 0xff) && lo >= 0;
+
+// 回环 / 私网 / 链路本地 / 未指定 / CGNAT / 组播 / 保留 / 基准测试，以及各种内嵌 IPv4 的 IPv6 形式。
+// 无法解析的一律拦截
 export function isBlockedAddress(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const o = ip.split('.').map(Number);
@@ -104,35 +112,43 @@ export function isBlockedAddress(ip: string): boolean {
   }
   const g = net.isIPv6(ip) ? parseV6(ip) : null;
   if (!g) return true;
-  if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0xffff || g[5] === 0)) {
-    // ::ffff:a.b.c.d 或 ::（全 0）/ ::1
-    if (g[5] === 0xffff) return isBlockedV4(g[6] >> 8, g[6] & 0xff);
-    return g[6] === 0 && (g[7] === 0 || g[7] === 1);
+  const first6Zero = g.slice(0, 6).every((x) => x === 0);
+  if (first6Zero) return true; // ::/96：:: ::1 及 IPv4 兼容地址一律拦截
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return v4Of(g[6], g[7]); // IPv4 映射
+  if (g[0] === 0x64 && g[1] === 0xff9b && (g.slice(2, 6).every((x) => x === 0) || g[2] === 1)) {
+    return v4Of(g[6], g[7]); // NAT64 64:ff9b::/96 与 64:ff9b:1::/48
   }
-  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80;
+  if (g[0] === 0x2002) return v4Of(g[1], g[2]); // 6to4
+  return (g[0] & 0xfe00) === 0xfc00 // fc00::/7
+    || (g[0] & 0xffc0) === 0xfe80 // fe80::/10
+    || (g[0] & 0xffc0) === 0xfec0 // fec0::/10 site-local
+    || (g[0] & 0xff00) === 0xff00; // ff00::/8 组播
 }
 
-// 与书源同主机名的请求放行（局域网书源）；其余主机（含每一跳重定向）解析后若有内网地址则拒绝。
-// 已知残留：未做 IP 固定，DNS 重绑定仍可绕过。
-async function checkHostAllowed(source: OpdsSource, url: string): Promise<void> {
+// 连接时的 DNS 解析守卫：在「实际建连用的地址」上拦截内网，杜绝解析与连接之间被重绑定。
+// 与书源同主机名放行（局域网书源）。
+export function makeGuardedLookup(rootHost: string | null, lookup: LookupFn = lookupFn) {
+  return (hostname: string, options: any, cb: (...args: any[]) => void) => {
+    lookup(hostname).then((addrs) => {
+      const list = addrs.map((r) => ({ address: r.address, family: r.family || (net.isIPv6(r.address) ? 6 : 4) }));
+      if (hostname !== rootHost && (list.length === 0 || list.some((r) => isBlockedAddress(r.address)))) {
+        cb(new OpdsFetchError('bad_url', `host not allowed: ${hostname}`));
+      } else if (options && options.all) {
+        cb(null, list);
+      } else {
+        cb(null, list[0].address, list[0].family);
+      }
+    }, (e) => cb(e));
+  };
+}
+
+// IP 字面量 URL 不会走 DNS，在此直接检查；域名由连接时的 makeGuardedLookup 检查。
+// 与书源同主机名放行（局域网书源）。
+function checkLiteralHost(rootHost: string | null, url: string): void {
   const host = new URL(url).hostname;
-  let rootHost: string | null = null;
-  try { rootHost = new URL(source.url).hostname; } catch { /* ignore */ }
-  if (host === rootHost) return;
   const bare = host.replace(/^\[|\]$/g, '');
-  let addrs: string[];
-  if (net.isIP(bare)) {
-    addrs = [bare];
-  } else {
-    try {
-      addrs = (await lookupFn(bare)).map((r) => r.address);
-    } catch (e) {
-      throw new OpdsFetchError('network', (e as Error).message || 'dns failed');
-    }
-  }
-  if (addrs.length === 0 || addrs.some(isBlockedAddress)) {
-    throw new OpdsFetchError('bad_url', `host not allowed: ${host}`);
-  }
+  if (host === rootHost || !net.isIP(bare)) return;
+  if (isBlockedAddress(bare)) throw new OpdsFetchError('bad_url', `host not allowed: ${host}`);
 }
 
 function parseHttpUrl(url: string): URL {
@@ -149,20 +165,20 @@ function parseHttpUrl(url: string): URL {
 }
 
 interface Opened {
-  res: Response;
+  res: UndiciResponse;
   finalUrl: string;
 }
 
 // 自己跟重定向：每一跳重新判断是否与书源同源，同源才带认证
-async function open(source: OpdsSource, url: string, signal: AbortSignal): Promise<Opened> {
+async function open(source: OpdsSource, url: string, signal: AbortSignal, dispatcher: Agent, rootHost: string | null): Promise<Opened> {
   let current = parseHttpUrl(url).toString();
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await checkHostAllowed(source, current);
+    checkLiteralHost(rootHost, current);
     const headers: Record<string, string> = {};
     if (source.username && sameOrigin(current, source.url)) {
       headers.Authorization = 'Basic ' + Buffer.from(`${source.username}:${source.password || ''}`).toString('base64');
     }
-    const res = await fetch(current, { redirect: 'manual', headers, signal });
+    const res = await fetchFn(current, { redirect: 'manual', headers, signal, dispatcher });
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const loc = res.headers.get('location');
       await res.body?.cancel().catch(() => {});
@@ -188,24 +204,36 @@ async function open(source: OpdsSource, url: string, signal: AbortSignal): Promi
 }
 
 // 统一计时 + 异常归类：超时 → timeout，其他非 OpdsFetchError → network
-async function run<T>(kind: OpdsFetchKind, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function run<T>(
+  kind: OpdsFetchKind,
+  source: OpdsSource,
+  fn: (signal: AbortSignal, openUrl: (url: string) => Promise<Opened>) => Promise<T>,
+): Promise<T> {
+  let rootHost: string | null = null;
+  try { rootHost = new URL(source.url).hostname; } catch { /* 无效书源地址：不豁免任何主机 */ }
+  // 每次调用一个 Agent：连接时用守卫 lookup 校验实际建连地址，结束后销毁
+  const dispatcher = new Agent({ connect: { lookup: makeGuardedLookup(rootHost) as any } });
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs(kind));
   try {
-    return await fn(ctrl.signal);
+    return await fn(ctrl.signal, (url) => open(source, url, ctrl.signal, dispatcher, rootHost));
   } catch (e) {
     if (timedOut) throw new OpdsFetchError('timeout', 'timeout');
     if (e instanceof OpdsFetchError) throw e;
+    // 守卫 lookup 的错误被 fetch 包在 cause 里
+    for (let c: any = (e as any)?.cause, i = 0; c && i < 3; c = c.cause, i++) {
+      if (c instanceof OpdsFetchError) throw c;
+    }
     throw new OpdsFetchError('network', (e as Error).message || 'network error');
   } finally {
     clearTimeout(timer);
     ctrl.abort(); // fn 已结束，释放所有未读完的响应体/连接
-
+    await dispatcher.destroy().catch(() => {});
   }
 }
 
-function checkContentLength(res: Response, max: number) {
+function checkContentLength(res: UndiciResponse, max: number) {
   const len = Number(res.headers.get('content-length'));
   if (Number.isFinite(len) && len > max) throw new OpdsFetchError('too_large', `content-length ${len} > ${max}`);
 }
@@ -216,8 +244,8 @@ export async function opdsFetch(
   opts: { kind: OpdsFetchKind },
 ): Promise<{ body: Buffer; contentType: string; finalUrl: string }> {
   const max = sizeLimit(opts.kind);
-  return run(opts.kind, async (signal) => {
-    const { res, finalUrl } = await open(source, url, signal);
+  return run(opts.kind, source, async (_signal, openUrl) => {
+    const { res, finalUrl } = await openUrl(url);
     checkContentLength(res, max);
     const chunks: Buffer[] = [];
     let total = 0;
@@ -243,8 +271,8 @@ export async function opdsDownloadToFile(
 ): Promise<{ contentType: string; finalUrl: string }> {
   const max = limits.book;
   try {
-    return await run('download', async (signal) => {
-      const { res, finalUrl } = await open(source, url, signal);
+    return await run('download', source, async (_signal, openUrl) => {
+      const { res, finalUrl } = await openUrl(url);
       checkContentLength(res, max);
       const out = fs.createWriteStream(destPath);
       const done = new Promise<void>((resolve, reject) => {
