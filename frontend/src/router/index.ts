@@ -59,6 +59,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/opds-sources',
+      name: 'OpdsSources',
+      component: () => import('@/views/OpdsSources.vue'),
+      meta: { requiresAuth: true, roles: ['admin'] },
+    },
+    {
       path: '/book/:bookId',
       name: 'BookDetail',
       component: () => import('@/views/BookDetail.vue'),

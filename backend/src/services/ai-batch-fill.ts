@@ -504,8 +504,7 @@ async function callWithRetry<T>(fn: () => Promise<T>, retries: number): Promise<
 /**
  * Append to manually_edited_fields when admin edits a field via PUT /library/:id.
  */
-export function markFieldsAsEdited(bookId: string, fields: Array<'title' | 'author' | 'summary' | 'category'>): void {
-  const db = getDb();
+export function markFieldsAsEdited(bookId: string, fields: Array<'title' | 'author' | 'summary' | 'category'>, db: Database.Database = getDb()): void {
   const row = db.prepare('SELECT manually_edited_fields FROM books WHERE id = ?').get(bookId) as
     | { manually_edited_fields?: string }
     | undefined;

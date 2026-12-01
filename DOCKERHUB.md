@@ -15,6 +15,7 @@
 - **阅读体验**：10 种阅读主题，字号、行距、字间距、页宽可调，章节翻页 / 瀑布流两种读法，键盘翻页
 - **多端同步**：阅读进度、书签、阅读设置跟着账号走，换设备接着读
 - **阅读 App（OPDS）**：KOReader、KyBook、Yomu、静读天下等 App 可连接书库浏览、搜索、下载，TXT / UMD 自动转成带目录的 EPUB（[设置教程](https://easyreader.ucool.uk/guides/opds-setup)）
+- **外部书源（OPDS）**：管理员可以连接别处的 OPDS 1.x 书目（另一台简单书房、Calibre / Calibre-web、公版书目录等），浏览、搜索后直接保存到书库。程序不内置、也不推荐任何书源，请只添加你有权使用的（[说明](https://easyreader.ucool.uk/guides/opds-sources)）
 - **听书**：AI 语音（MiniMax）或浏览器自带语音，段落高亮、自动翻章、定时停止
 - **AI 前情提要与问书**：只根据你已经读过的内容回答，不剧透
 - **TXT 目录 AI 整理**：目录乱的 TXT 让 AI 整理成 部 → 卷 → 章，正文一字不改，管理员审核后生效，不满意可一键恢复原书

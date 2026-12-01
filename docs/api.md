@@ -691,7 +691,64 @@ TXT 的目录识别不准时，可以请 AI 重新整理：AI 只判断哪些行
 
 只列出书库里正常的书（重复、乱码、损坏的不列）。下载格式：EPUB 给原文件（读取时需要修正的 EPUB 给修正后的文件）、PDF 给原文件；TXT 提供转换后的 EPUB 与 UTF-8 原文；UMD 提供转换后的 EPUB。转换结果有缓存，书名、作者、封面、文件或章节标题变化后重新生成。`Content-Disposition` 带 `filename*=UTF-8''<书名 - 作者.扩展名>`。下载不计入阅读历史。
 
-## 11. 最小示例
+## 11. 外部书源（管理员）
+
+管理员把别处的 OPDS 1.x 书目接进来并导入书库的接口，**仅管理员可用**（普通用户 403），不在 `/api/v1` 稳定范围内，可能随版本调整。路径以 `/api/opds-sources` 开头，任何接口都不返回书源密码。
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/opds-sources` | 书源列表，每项 `{ id, name, url, username, has_password, created_at, updated_at }` |
+| `POST /api/opds-sources` | 添加。`{ name, url, username?, password? }`，`url` 必须是 http(s)，且不能带用户名密码（`https://user:pass@…` 返回 422，账号密码填在 `username` / `password`）；名称重复返回 409。返回 201 |
+| `PUT /api/opds-sources/:id` | 修改，字段同上，只传要改的；`password` 为空串或缺省 = 不改，`null` = 清除。已保存密码的书源把 `url` 换到别的主机（协议 + 主机 + 端口不同）而 `password` 为空串或缺省时返回 422「换了书源地址，请重新输入密码（或勾选清除密码）」，要么传新密码，要么传 `null`。不存在 404，名称重复 409 |
+| `DELETE /api/opds-sources/:id` | 删除书源，不影响已导入的书 |
+| `POST /api/opds-sources/test` | 不保存，直接测试 `{ id?, url, username?, password? }`；带 `id` 且 `password` 为空或缺省时用该书源已保存的密码（`url` 换到别的主机时不用，即不把密码发给新主机），`password: null` 表示不用密码。`url` 规则同添加 |
+| `POST /api/opds-sources/:id/test` | 测试已保存的书源 |
+| `GET /api/opds-sources/:id/feed?url=` | 取一页目录，不传 `url` 取书源首页 |
+| `GET /api/opds-sources/:id/search?q=` | 搜索；书源不支持搜索返回 422 |
+| `GET /api/opds-sources/:id/image?url=` | 代理封面图（`url` 为目录里给的图片地址）；不是图片返回 415 `UNSUPPORTED_MEDIA_TYPE` |
+| `POST /api/opds-sources/:id/import` | 开始导入，见下 |
+| `GET /api/opds-sources/import-jobs/:jobId` | 查询导入任务进度；不存在 404 |
+
+测试接口返回 `{ ok: true, title }` 或 `{ ok: false, reason }`（书源连不上等不算接口出错）。`feed` 和 `search` 返回：
+
+```json
+{
+  "title": "目录标题",
+  "entries": [
+    { "kind": "nav", "title": "…", "href": "…", "summary": "…" },
+    { "kind": "book", "id": "…", "title": "…", "authors": ["…"], "categories": ["…"],
+      "summary": "…", "cover": "…", "thumbnail": "…",
+      "download": { "href": "…", "format": "epub" },
+      "inLibrary": { "bookId": "…" } }
+  ],
+  "next": "下一页地址",
+  "prev": "上一页地址",
+  "searchable": true
+}
+```
+
+- `book` 项：`id` 取条目的 `<id>`，没有时依次用下载地址、封面、缩略图、书名代替；`summary`、`cover`、`thumbnail`、`download` 没有时不出现。`unsupported` 有值时说明为什么不能导入（此时没有 `download`）。
+- `inLibrary: { bookId }`：书库里已有同一本（书名相同，作者任一相同或任一方没有作者；AI 整理版也算）；`sameName: { bookId, title }`：书库里有疑似同名书（清洗后的显示书名相同，或规则同扫描去重）。两者都只在命中时出现，不会同时出现。
+- `next` / `prev`：没有下一页 / 上一页时不出现。`nav` 项的 `summary` 同样只在有时出现。
+
+书源出错（连不上、超时、不是 OPDS 1.x、超过大小上限、地址是被拦截的内部地址等）统一返回 502 `UPSTREAM_ERROR`，`message` 是原因。目录页最大 10MB、15 秒，封面最大 5MB。搜索可能要先后请求书源 2–3 次，客户端超时建议 60 秒以上。
+
+### POST /api/opds-sources/:id/import
+
+请求体 `{ "items": [ { title, authors, summary?, categories, cover?, download: { href, format } } ] }`，一次 1–200 本，`format` 为 `epub`、`txt`、`pdf`、`umd`，一般直接用 `feed` 返回的 `book` 项。`summary` 超过 20000 字会被截断；`cover`、`download.href` 最长 8192 字符。参数不合法返回 422，`message` 指出是第几本的哪一项（如「第 2 本《…》的下载地址不合法」），数量不对时为「一次只能导入 1–200 本」。返回任务对象（`id` 即 jobId），之后用任务接口轮询：
+
+```json
+{ "id": "…", "sourceId": "…", "total": 3, "done": 1, "status": "running",
+  "results": [ { "title": "…", "status": "imported", "bookId": "…" } ] }
+```
+
+`status` 为 `running` 或 `finished`；每本的结果为 `imported`（已入库）、`exists`（书库里已有，带 `bookId`）、`failed`（带 `reason`）。同一时间只跑一个任务，已有任务在运行，或正在扫描书库 / 批量补全时返回 409 `BUSINESS_CONFLICT`（前者 `data.jobId` 是正在运行的任务，后者 `message` 为「正在扫描书库或批量补全，请稍后再导入」）。书放在 `外部书源/<书源名>/` 下，单本最大 500MB、10 分钟；直接入库，不走扫描审核，书名、作者、简介用书源给的并锁定，不被 AI 补全覆盖。
+
+### 书库来源筛选
+
+- `GET /api/library?source=`：仅管理员有效（读者传了会被忽略）。`local` 只列本地扫描入库的书，`imported` 只列从外部书源导入的书（书库搜索框输入「外部导入」即用此值），其他值按导入时的书源名筛选。
+
+## 12. 最小示例
 
 ```bash
 BASE=http://nas.local:3000/api/v1

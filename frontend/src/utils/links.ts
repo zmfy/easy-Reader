@@ -23,6 +23,7 @@ export const GUIDES = {
   dockerCompose: { slug: 'docker-compose', title: 'Docker Compose 部署 NAS 小说阅读器' },
   opdsSetup: { slug: 'opds-setup', title: '简单书房 OPDS 设置教程：开通密码、手机平板连接书库、各 App 添加步骤' },
   readerApps: { slug: 'reader-apps', title: 'NAS 书库配什么看书软件：iOS / 安卓 / Windows / Mac / 墨水屏阅读 App 推荐' },
+  opdsSources: { slug: 'opds-sources', title: '外部书源设置教程：用 OPDS 从别的书库导入书（以古登堡计划为例）' },
 } satisfies Record<string, Guide>
 
 export function guideUrl(guide: Guide, anchor?: string): string {

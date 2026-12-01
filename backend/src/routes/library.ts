@@ -41,6 +41,7 @@ import {
   acceptContentMismatch, applySuggestion, countSuggestions, dismissContentMismatch, dismissSuggestions, listSuggestions, listSuggestionBatches,
 } from '../services/ai-suggestions';
 import { getRestoreStatus, restoreOriginal, RestoreError } from '../services/txt-organize/restore';
+import { isImportRunning } from '../services/opds-client/import';
 
 const router = Router();
 
@@ -60,6 +61,8 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
   const pageSize = Math.min(100, Math.max(1, parseInt(req.query.pageSize as string) || 20));
   const search = (req.query.search as string) || '';
   const category = (req.query.category as string) || '';
+  // 来源筛选仅管理员：local = 本地扫描入库，其余按导入时的书源名；读者传了也忽略
+  const source = req.user!.role === 'admin' ? ((req.query.source as string) || '') : '';
   const statusFilter = (req.query.status as string) || 'normal';
   const includeDirty = req.query.include_dirty === '1' || req.query.include_dirty === 'true';
   const seriesGrouped = req.query.series_grouped === '1' || req.query.series_grouped === 'true';
@@ -122,6 +125,15 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
     whereClause += ' AND (title LIKE ? OR author LIKE ?)';
     params.push(`%${search}%`, `%${search}%`);
   }
+  // 来源（仅管理员）：local = 本地扫描入库，imported = 从外部书源导入（前端搜索词「外部导入」），其他值按书源名
+  if (source === 'local') {
+    whereClause += ' AND import_source_name IS NULL';
+  } else if (source === 'imported') {
+    whereClause += ' AND import_source_name IS NOT NULL';
+  } else if (source) {
+    whereClause += ' AND import_source_name = ?';
+    params.push(source);
+  }
   if (category) {
     // 多级分类：选上级即包含全部下级
     const filter = categoryFilterSql(category);
@@ -174,6 +186,11 @@ router.post('/scan', authMiddleware, adminMiddleware, (req: Request, res: Respon
       message: '已有扫描任务在运行',
       data: { activeTaskId: active.id },
     });
+    return;
+  }
+  // 外部书源导入进行中不扫描：否则可能把刚下载、还没入库的文件当成新书
+  if (isImportRunning()) {
+    errorResponse(res, 409, 'BUSINESS_CONFLICT', '正在从外部书源导入，请稍后再扫描');
     return;
   }
 
