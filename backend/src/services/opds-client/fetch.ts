@@ -126,13 +126,42 @@ export function isBlockedAddress(ip: string): boolean {
     || (g[0] & 0xff00) === 0xff00; // ff00::/8 组播
 }
 
+// 云元数据（169.254.169.254 等）与链路本地地址：局域网书源也不允许
+export function isAlwaysBlockedAddress(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const o = ip.split('.').map(Number);
+    return o[0] === 169 && o[1] === 254;
+  }
+  const g = net.isIPv6(ip) ? parseV6(ip) : null;
+  if (!g) return true;
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return (g[6] >> 8) === 169 && (g[6] & 0xff) === 254;
+  return (g[0] & 0xffc0) === 0xfe80;
+}
+
+/**
+ * 书源是不是局域网书源：地址解析出的全部地址都是内网（且不是元数据 / 链路本地）才算。
+ * 只在添加或修改书源地址时判断一次并保存；以后同一个域名改解析到内网，公网书源也不会被放行（防 DNS 重绑定）。
+ * 解析失败按公网处理（更严）。
+ */
+export async function resolveIsLan(url: string): Promise<boolean> {
+  let host: string;
+  try { host = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return false; }
+  let addrs: string[];
+  if (net.isIP(host)) addrs = [host];
+  else {
+    try { addrs = (await lookupFn(host)).map((r) => r.address); } catch { return false; }
+  }
+  return addrs.length > 0 && addrs.every((a) => isBlockedAddress(a) && !isAlwaysBlockedAddress(a));
+}
+
 // 连接时的 DNS 解析守卫：在「实际建连用的地址」上拦截内网，杜绝解析与连接之间被重绑定。
-// 与书源同主机名放行（局域网书源）。
-export function makeGuardedLookup(rootHost: string | null, lookup: LookupFn = lookupFn) {
+// exemptHost：局域网书源自己的主机名，允许内网地址（元数据 / 链路本地仍拦截）；公网书源传 null，不豁免。
+export function makeGuardedLookup(exemptHost: string | null, lookup: LookupFn = lookupFn) {
   return (hostname: string, options: any, cb: (...args: any[]) => void) => {
     lookup(hostname).then((addrs) => {
       const list = addrs.map((r) => ({ address: r.address, family: r.family || (net.isIPv6(r.address) ? 6 : 4) }));
-      if (hostname !== rootHost && (list.length === 0 || list.some((r) => isBlockedAddress(r.address)))) {
+      const blocked = hostname === exemptHost ? isAlwaysBlockedAddress : isBlockedAddress;
+      if (list.length === 0 || list.some((r) => blocked(r.address))) {
         cb(new OpdsFetchError('bad_url', `host not allowed: ${hostname}`));
       } else if (options && options.all) {
         cb(null, list);
@@ -144,12 +173,13 @@ export function makeGuardedLookup(rootHost: string | null, lookup: LookupFn = lo
 }
 
 // IP 字面量 URL 不会走 DNS，在此直接检查；域名由连接时的 makeGuardedLookup 检查。
-// 与书源同主机名放行（局域网书源）。
-function checkLiteralHost(rootHost: string | null, url: string): void {
+// 局域网书源自己的主机放行内网（元数据 / 链路本地仍拦截）。
+function checkLiteralHost(exemptHost: string | null, url: string): void {
   const host = new URL(url).hostname;
   const bare = host.replace(/^\[|\]$/g, '');
-  if (host === rootHost || !net.isIP(bare)) return;
-  if (isBlockedAddress(bare)) throw new OpdsFetchError('bad_url', `host not allowed: ${host}`);
+  if (!net.isIP(bare)) return;
+  const blocked = host === exemptHost ? isAlwaysBlockedAddress : isBlockedAddress;
+  if (blocked(bare)) throw new OpdsFetchError('bad_url', `host not allowed: ${host}`);
 }
 
 function parseHttpUrl(url: string): URL {
@@ -210,8 +240,11 @@ async function run<T>(
   source: OpdsSource,
   fn: (signal: AbortSignal, openUrl: (url: string) => Promise<Opened>) => Promise<T>,
 ): Promise<T> {
+  // 只有记为局域网书源的，自己的主机才豁免内网检查；未判断（undefined/null）按公网处理
   let rootHost: string | null = null;
-  try { rootHost = new URL(source.url).hostname; } catch { /* 无效书源地址：不豁免任何主机 */ }
+  if (source.isLan) {
+    try { rootHost = new URL(source.url).hostname; } catch { /* 无效书源地址：不豁免任何主机 */ }
+  }
   // 每次调用一个 Agent：连接时用守卫 lookup 校验实际建连地址，结束后销毁
   const dispatcher = new Agent({ connect: { lookup: makeGuardedLookup(rootHost) as any } });
   const ctrl = new AbortController();

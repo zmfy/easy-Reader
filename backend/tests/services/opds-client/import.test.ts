@@ -61,7 +61,7 @@ let source: OpdsSource;
 beforeEach(() => {
   db.exec('DELETE FROM books; DELETE FROM audit_log; DELETE FROM scan_batches; DELETE FROM scan_tasks; DELETE FROM settings WHERE key = \'category_tree\';');
   for (const f of fs.readdirSync(BOOKS)) fs.rmSync(path.join(BOOKS, f), { recursive: true, force: true });
-  source = { id: 'src-1', name: '我的/库', url: `${base}/opds`, username: null, password: null } as unknown as OpdsSource;
+  source = { id: 'src-1', name: '我的/库', url: `${base}/opds`, username: null, password: null, isLan: true } as unknown as OpdsSource;
 });
 
 const item = (over: Partial<ImportItem> = {}): ImportItem => ({
