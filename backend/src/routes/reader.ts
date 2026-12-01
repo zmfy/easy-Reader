@@ -8,7 +8,7 @@ import { successResponse, errorResponse } from '../utils/response';
 import { Book, ReadingProgress, Bookmark } from '../types';
 import { checkBookHealth, REASON_PDF_PASSWORD } from '../services/book-health';
 import { getReaderPlugin } from '../plugins/plugin-manager';
-import { aiManager, isAiConfigured } from '../ai/ai-manager';
+import { isAiConfigured } from '../ai/ai-manager';
 import { generateRecap, answerQuestion } from '../services/ai-reading-run';
 import { getTtsConfig, getSpeech, TTS_MAX_TEXT } from '../services/tts';
 import { resolveBookRealPath } from '../services/book-file';
@@ -292,8 +292,6 @@ router.get('/:bookId/organize', authMiddleware, (req: Request, res: Response) =>
   successResponse(res, {
     available,
     job: organizeJobView(getActiveOrganizeJob(book.id, db), req),
-    // 发起整理时可勾选「联网查询分卷」：仅管理员，且当前 AI 插件支持联网
-    webSearchAvailable: req.user!.role === 'admin' && aiManager.supportsWebSearch(db),
     lastRejectedAt: getLastRejection(book.id, db)?.rejected_at ?? null,
   });
 });
@@ -303,8 +301,7 @@ router.post('/:bookId/organize', authMiddleware, (req: Request, res: Response) =
   const book = findOrganizableBook(req, res);
   if (!book) return;
   try {
-    const webSearch = (req.body as { webSearch?: unknown } | undefined)?.webSearch === true && aiManager.supportsWebSearch(getDb());
-    const job = requestOrganize(book.id, { userId: req.user!.userId, role: req.user!.role }, getDb(), { webSearch });
+    const job = requestOrganize(book.id, { userId: req.user!.userId, role: req.user!.role }, getDb());
     successResponse(res, { job: organizeJobView(job, req) });
   } catch (err) {
     if (err instanceof OrganizeRequestError) {

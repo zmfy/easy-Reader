@@ -3,7 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import Database from 'better-sqlite3';
 import { getDb } from '../../db';
-import { isAiConfigured } from '../../ai/ai-manager';
+import { aiManager, isAiConfigured } from '../../ai/ai-manager';
 import { TxtParser } from '../../plugins/parser-txt';
 import { resolveRealPathInsideRoot } from '../../utils/path-safe';
 import { removeCoverFiles, saveCoverFile } from '../../utils/cover';
@@ -105,7 +105,6 @@ export function requestOrganize(
   bookId: string,
   user: { userId: string; role: 'admin' | 'user' },
   db: Database.Database = getDb(),
-  opts: { webSearch?: boolean } = {},
 ): OrganizeJob {
   const open = findOpenJob(bookId, db);
   if (open) return open;
@@ -125,8 +124,8 @@ export function requestOrganize(
   }
 
   const id = randomUUID();
-  // 联网查询分卷费用高：只有管理员能开
-  const webSearch = opts.webSearch === true && user.role === 'admin' ? 1 : 0;
+  // 联网与否按「设置 → AI 设置」的联网搜索开关，在入队时定下：之后改设置不影响已排队的任务
+  const webSearch = aiManager.isWebSearchEnabled(db) ? 1 : 0;
   db.prepare("INSERT INTO txt_organize_jobs (id, book_id, requested_by, status, web_search) VALUES (?, ?, ?, 'pending', ?)").run(id, bookId, user.userId, webSearch);
   kickOrganizeWorker();
   return getJob(id, db)!;

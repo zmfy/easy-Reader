@@ -35,7 +35,7 @@ jest.mock('../../src/ai/ai-manager', () => {
     ...actual,
     isAiConfigured: () => mockAiConfigured,
     aiManager: {
-      supportsWebSearch: () => mockWebSearch,
+      isWebSearchEnabled: () => mockWebSearch,
       searchChat: async () => JSON.stringify({ knownVolumes: [] }),
       chat: async (prompt: string) => {
         if (prompt.includes('全书目录提纲')) return JSON.stringify({ groups: [] });
@@ -146,9 +146,10 @@ async function makePendingOrganized(bookId: string): Promise<string> {
 describe('POST / GET /api/reader/:bookId/organize', () => {
   it('POST 发起后 GET 返回进行中的任务；读者看不到 notes', async () => {
     addBook('b1');
+    mockWebSearch = false; // 只看备注的可见范围；开关开启时读者发起也会联网，多一条联网备注
     mockUser = READER;
     let j = await (await api('/reader/b1/organize')).json();
-    expect(j.data).toEqual({ available: true, job: null, webSearchAvailable: false, lastRejectedAt: null });
+    expect(j.data).toEqual({ available: true, job: null, lastRejectedAt: null });
 
     const res = await post('/reader/b1/organize');
     expect(res.status).toBe(200);
@@ -365,32 +366,35 @@ describe('organize webSearch switch', () => {
   const postWith = (p: string, body: unknown) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const webSearchOf = (bookId: string) => (db.prepare('SELECT web_search FROM txt_organize_jobs WHERE book_id = ?').get(bookId) as { web_search: number }).web_search;
 
-  it('GET reports webSearchAvailable only for admins with a supporting plugin', async () => {
-    addBook('w1');
-    expect((await (await api('/reader/w1/organize')).json()).data.webSearchAvailable).toBe(true);
-    mockWebSearch = false;
-    expect((await (await api('/reader/w1/organize')).json()).data.webSearchAvailable).toBe(false);
-    mockWebSearch = true;
-    mockUser = READER;
-    expect((await (await api('/reader/w1/organize')).json()).data.webSearchAvailable).toBe(false);
+  it('GET 不再返回 webSearchAvailable', async () => {
+    addBook('w0');
+    expect((await (await api('/reader/w0/organize')).json()).data).not.toHaveProperty('webSearchAvailable');
   });
 
-  it('admin can turn on web search', async () => {
-    addBook('w2');
-    expect((await postWith('/reader/w2/organize', { webSearch: true })).status).toBe(200);
+  it('开关开启：管理员和读者发起都记 web_search=1', async () => {
+    addBook('w1'); addBook('w2');
+    mockWebSearch = true;
+    expect((await postWith('/reader/w1/organize', {})).status).toBe(200);
+    expect(webSearchOf('w1')).toBe(1);
+    mockUser = READER;
+    expect((await postWith('/reader/w2/organize', {})).status).toBe(200);
     expect(webSearchOf('w2')).toBe(1);
   });
 
-  it('defaults to off and ignores readers or unsupported plugins', async () => {
-    addBook('w3'); addBook('w4'); addBook('w5');
-    await postWith('/reader/w3/organize', {});
-    expect(webSearchOf('w3')).toBe(0);
+  it('开关关闭：即使请求体带 webSearch:true 也记 0', async () => {
+    addBook('w3');
     mockWebSearch = false;
-    await postWith('/reader/w4/organize', { webSearch: true });
-    expect(webSearchOf('w4')).toBe(0);
+    await postWith('/reader/w3/organize', { webSearch: true });
+    expect(webSearchOf('w3')).toBe(0);
+  });
+
+  it('已有进行中任务时返回原任务，不改 web_search', async () => {
+    addBook('w4');
+    mockWebSearch = false;
+    const first = (await (await postWith('/reader/w4/organize', {})).json()).data.job.id;
     mockWebSearch = true;
-    mockUser = READER;
-    await postWith('/reader/w5/organize', { webSearch: true });
-    expect(webSearchOf('w5')).toBe(0);
+    const second = (await (await postWith('/reader/w4/organize', {})).json()).data.job.id;
+    expect(second).toBe(first);
+    expect(webSearchOf('w4')).toBe(0);
   });
 });
