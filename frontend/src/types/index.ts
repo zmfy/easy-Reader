@@ -671,3 +671,66 @@ export interface TaskNotice {
   created_at: string
   read_at: string | null
 }
+
+/** 外部 OPDS 书源（与后端 services/opds-client/sources.ts 的 OpdsSourceView 一致；不返回密码） */
+export interface OpdsSource {
+  id: string
+  name: string
+  url: string
+  username: string | null
+  has_password: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type OpdsBookFormat = 'epub' | 'txt' | 'pdf' | 'umd'
+
+export interface OpdsNavEntry { kind: 'nav'; title: string; href: string; summary?: string }
+
+/** 书源里的一本书；inLibrary / sameName 是后端对照书库后加的标记 */
+export interface OpdsBookEntry {
+  kind: 'book'
+  id: string
+  title: string
+  authors: string[]
+  summary?: string
+  categories: string[]
+  cover?: string
+  thumbnail?: string
+  download?: { href: string; format: OpdsBookFormat }
+  /** 没有可导入格式时的原因 */
+  unsupported?: string
+  inLibrary?: { bookId: string }
+  sameName?: { bookId: string; title: string }
+}
+
+export interface OpdsFeed {
+  title: string
+  entries: Array<OpdsNavEntry | OpdsBookEntry>
+  next?: string
+  prev?: string
+  searchable: boolean
+}
+
+export interface OpdsImportItem {
+  title: string
+  authors: string[]
+  summary?: string
+  categories: string[]
+  cover?: string
+  download: { href: string; format: OpdsBookFormat }
+}
+
+export type OpdsImportResult =
+  | { title: string; status: 'imported'; bookId: string }
+  | { title: string; status: 'exists'; bookId: string }
+  | { title: string; status: 'failed'; reason: string }
+
+export interface OpdsImportJob {
+  id: string
+  sourceId: string
+  total: number
+  done: number
+  status: 'running' | 'finished'
+  results: OpdsImportResult[]
+}
