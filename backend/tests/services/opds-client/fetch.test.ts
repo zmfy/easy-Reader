@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { AddressInfo } from 'net';
-import { opdsFetch, opdsDownloadToFile, sameOrigin, OpdsFetchError, _setLimitsForTesting, _resetLimitsForTesting, isBlockedAddress, makeGuardedLookup, _setLookupForTesting, _setFetchForTesting } from '../../../src/services/opds-client/fetch';
+import { opdsFetch, opdsDownloadToFile, sameOrigin, OpdsFetchError, _setLimitsForTesting, _resetLimitsForTesting, isBlockedAddress, makeGuardedLookup, _setLookupForTesting, _setFetchForTesting, resolveIsLan } from '../../../src/services/opds-client/fetch';
 import type { OpdsSource } from '../../../src/services/opds-client/sources';
 
 let srcServer: http.Server;
@@ -18,7 +18,7 @@ const listen = (s: http.Server) => new Promise<string>((resolve) => {
 });
 
 function mkSource(extra: Partial<OpdsSource> = {}): OpdsSource {
-  return { id: 's1', name: 's', url: `${srcBase}/opds`, username: 'user', password: 'pass', ...extra };
+  return { id: 's1', name: 's', url: `${srcBase}/opds`, username: 'user', password: 'pass', isLan: true, ...extra };
 }
 
 beforeAll(async () => {
@@ -205,6 +205,36 @@ describe('opdsFetch', () => {
   });
 });
 
+describe('公网书源不享受内网豁免（防 DNS 重绑定）', () => {
+  it('书源记为公网时，即使就是书源自己的地址，解析 / 字面量是内网也拦截', async () => {
+    await expect(opdsFetch(mkSource({ isLan: false }), `${srcBase}/opds`, { kind: 'feed' })).rejects.toMatchObject({ code: 'bad_url' });
+  });
+  it('局域网书源的地址字面量是 169.254.169.254 时拦截', async () => {
+    const src = mkSource({ url: 'http://169.254.169.254/opds' });
+    await expect(opdsFetch(src, 'http://169.254.169.254/opds', { kind: 'feed' })).rejects.toMatchObject({ code: 'bad_url' });
+  });
+});
+
+describe('resolveIsLan', () => {
+  afterEach(() => _setLookupForTesting(null));
+  it('IP 字面量按地址判断', async () => {
+    expect(await resolveIsLan('http://192.168.1.10:8083/opds')).toBe(true);
+    expect(await resolveIsLan('http://127.0.0.1:3000/opds')).toBe(true);
+    expect(await resolveIsLan('http://8.8.8.8/opds')).toBe(false);
+    expect(await resolveIsLan('http://169.254.169.254/opds')).toBe(false);
+  });
+  it('域名：全部解析为内网才算局域网书源；解析失败按公网', async () => {
+    _setLookupForTesting(async (h) => h === 'nas.lan' ? [{ address: '192.168.1.10', family: 4 }]
+      : h === 'mix.test' ? [{ address: '8.8.8.8', family: 4 }, { address: '10.0.0.1', family: 4 }]
+      : h === 'pub.test' ? [{ address: '93.184.216.34', family: 4 }]
+      : Promise.reject(new Error('ENOTFOUND')));
+    expect(await resolveIsLan('http://nas.lan:8083/opds')).toBe(true);
+    expect(await resolveIsLan('https://pub.test/opds')).toBe(false);
+    expect(await resolveIsLan('https://mix.test/opds')).toBe(false);
+    expect(await resolveIsLan('https://nope.test/opds')).toBe(false);
+  });
+});
+
 describe('opdsDownloadToFile', () => {
   let dir: string;
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opds-dl-')); });
@@ -274,6 +304,20 @@ describe('makeGuardedLookup', () => {
   it('书源同主机名的内网地址放行', async () => {
     const guard = makeGuardedLookup('lan.test', async () => [{ address: '192.168.1.5', family: 4 }]);
     expect((await run(guard, 'lan.test')).err).toBeNull();
+  });
+
+  it('局域网书源自己的主机名也不能解析到元数据 / 链路本地地址', async () => {
+    for (const address of ['169.254.169.254', 'fe80::1']) {
+      const guard = makeGuardedLookup('lan.test', async () => [{ address, family: address.includes(':') ? 6 : 4 }]);
+      const r = await run(guard, 'lan.test');
+      expect(r.err).toBeInstanceOf(OpdsFetchError);
+      expect(r.err.code).toBe('bad_url');
+    }
+  });
+
+  it('没有豁免主机（公网书源）时，书源自己的主机名解析到内网也拦截', async () => {
+    const guard = makeGuardedLookup(null, async () => [{ address: '10.0.0.5', family: 4 }]);
+    expect((await run(guard, 'pub.test')).err.code).toBe('bad_url');
   });
 });
 

@@ -114,6 +114,19 @@ describe('书源浏览', () => {
     expect((await r.json()).message).toBe('不是 OPDS 目录');
   });
 
+  it('局域网书源：第一次使用时自动判断并保存（127.0.0.1 → 局域网）', async () => {
+    expect((await get(`/${sourceId}/feed`)).status).toBe(200);
+    expect((db.prepare('SELECT is_lan FROM opds_sources WHERE id = ?').get(sourceId) as { is_lan: number }).is_lan).toBe(1);
+  });
+
+  it('已记为公网的书源，地址解析到内网时拦截（防 DNS 重绑定），不会请求到内网', async () => {
+    db.prepare('UPDATE opds_sources SET is_lan = 0 WHERE id = ?').run(sourceId);
+    const r = await get(`/${sourceId}/feed`);
+    expect(r.status).toBe(502);
+    expect((await r.json()).message).toBe('书源地址不合法');
+    expect((await post(`/${sourceId}/test`)).status).toBe(200);
+  });
+
   it('书源不存在 404；读者 403', async () => {
     expect((await get('/nope/feed')).status).toBe(404);
     expect((await get(`/${sourceId}/feed`, 'user')).status).toBe(403);
@@ -260,8 +273,8 @@ describe('书源浏览', () => {
     expect(searchSeen[0]).toContain('e=UTF-8');
   });
 
-  it('getSource 抛错时返回 500 而不是挂起', async () => {
-    const spy = jest.spyOn(sourcesMod, 'getSource').mockImplementation(() => { throw new Error('boom'); });
+  it('取书源出错（同步抛错或异步 reject）时返回 500 而不是挂起', async () => {
+    const spy = jest.spyOn(sourcesMod, 'getSourceForFetch').mockImplementation(() => Promise.reject(new Error('boom')));
     const errSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       for (const [m, u] of [['GET', `/${sourceId}/feed`], ['GET', `/${sourceId}/search?q=a`], ['GET', `/${sourceId}/image?url=x`], ['POST', `/${sourceId}/test`]]) {

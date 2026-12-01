@@ -57,6 +57,15 @@ class InvalidBatch extends Error {}
 /** AI 调用本身失败（网络、超时、5xx 等）且同批重试用尽时抛出；message 是原始错误 */
 class AiCallFailed extends Error {}
 
+/** AI 服务商的内容审核拦截了输入或输出（如 MiniMax 的 new_sensitive）：同样内容重试必然失败，改为拆批定位 */
+class ContentBlocked extends Error {}
+
+/** 内容审核拦截的错误特征 */
+const CONTENT_BLOCKED_PATTERN = /new_sensitive/;
+
+/** 一次整理中按规则兜底的被拦行上限；超过多半是书名 / 作者本身触发，拆分无意义 */
+export const JUDGE_MAX_BLOCKED = 30;
+
 /** AI 调用临时出错时同一批的重试间隔（毫秒），最多重试这么多次；测试里可改成 0 */
 export const judgeRetry = { delaysMs: [5000, 15000, 30000] };
 
@@ -75,7 +84,7 @@ function errorMessage(e: unknown): string {
 
 /**
  * 调一次 AI；网络错误等临时失败按 judgeRetry.delaysMs 的间隔在同一批内重试，不计入 InvalidBatch 的两次尝试。
- * 重试用尽抛 AiCallFailed；配置类错误直接抛出。
+ * 重试用尽抛 AiCallFailed；配置类错误直接抛出；内容审核拦截不重试，抛 ContentBlocked。
  */
 export async function chatWithRetry(prompt: string, db: Database.Database): Promise<string> {
   for (let retry = 0; ; retry++) {
@@ -84,6 +93,7 @@ export async function chatWithRetry(prompt: string, db: Database.Database): Prom
     } catch (e) {
       const message = errorMessage(e);
       if (NO_RETRY_MESSAGES.includes(message)) throw e;
+      if (CONTENT_BLOCKED_PATTERN.test(message)) throw new ContentBlocked(message);
       if (retry >= judgeRetry.delaysMs.length) {
         throw new AiCallFailed(retry > 0 ? `重试 ${retry} 次后仍失败：${message}` : message);
       }
@@ -98,11 +108,13 @@ function candidateLine(c: Candidate): string {
 }
 
 /** 上一批结束时的结构摘要：当前部 / 卷、最近几个章节的原文标题行。labels 与 candidates 下标对齐 */
-function structureSummary(candidates: Candidate[], labels: Label[]): string {
+function structureSummary(candidates: Candidate[], labels: Label[], blocked: Set<number>): string {
   let part = '';
   let volume = '';
   const chapters: string[] = [];
   labels.forEach((l, i) => {
+    // 被内容审核拦截的行不再发给 AI
+    if (blocked.has(i)) return;
     const text = candidates[i].text.trim();
     if (l.type === 'part') { part = text; volume = ''; }
     else if (l.type === 'volume') volume = text;
@@ -153,7 +165,7 @@ function compact(s: string): string {
   return s.replace(/\s+/g, '');
 }
 
-interface ParsedBatch { labels: Label[]; notes: string[]; repaired: number }
+interface ParsedBatch { labels: Label[]; notes: string[]; repaired: number; blocked: number[] }
 
 /**
  * 解析一批 AI 输出。id 缺失 / 重复 / 多出、type 不在五种之内 → 整批无效；
@@ -198,13 +210,14 @@ function parseBatch(raw: string, expected: Candidate[]): ParsedBatch {
     throw new InvalidBatch(`多出 id：${extra.length > MAX_LISTED_IDS ? `${shown} 等 ${extra.length} 个` : shown}`);
   }
   const notes = Array.isArray(obj.notes) ? (obj.notes as unknown[]).filter((n): n is string => typeof n === 'string' && n.trim() !== '') : [];
-  return { labels: expected.map(c => byId.get(c.id)!), notes, repaired };
+  return { labels: expected.map(c => byId.get(c.id)!), notes, repaired, blocked: [] };
 }
 
 /**
  * 判定一批（或拆出的半批）：最多两次；两次都无效则对半拆分，两半各自沿用同样的上文和结构摘要递归判定，
  * 新候选行少于 2 × JUDGE_MIN_SPLIT 时不再拆分，抛出最后一次的 InvalidBatch。
  * 网络等 AI 调用错误在 chatWithRetry 里同批重试，用尽后抛 AiCallFailed（不触发拆分）。
+ * 内容审核拦截（ContentBlocked）：对半拆分直到单行，拦截单行时不带上文再试一次，仍被拦则按规则预判兜底（blockedTotal 计全书累计）。
  */
 async function judgeBatch(
   book: { title: string; author?: string | null },
@@ -212,6 +225,7 @@ async function judgeBatch(
   context: Candidate[],
   batch: Candidate[],
   db: Database.Database,
+  blockedTotal: Set<number>,
 ): Promise<ParsedBatch> {
   const prompt = buildPrompt(book, summary, context, batch);
   let lastError: InvalidBatch | undefined;
@@ -219,22 +233,52 @@ async function judgeBatch(
     try {
       return parseBatch(await chatWithRetry(prompt, db), [...context, ...batch]);
     } catch (e) {
+      if (e instanceof ContentBlocked) {
+        if (batch.length > 1) return splitBatch(book, summary, context, batch, db, blockedTotal);
+        if (context.length > 0) return judgeBatch(book, summary, [], batch, db, blockedTotal);
+        return blockedFallback(batch[0], blockedTotal);
+      }
       if (!(e instanceof InvalidBatch)) throw e;
       lastError = e;
     }
   }
   if (batch.length < JUDGE_MIN_SPLIT * 2) throw lastError!;
+  return splitBatch(book, summary, context, batch, db, blockedTotal);
+}
+
+/** 对半拆分，两半沿用同样的上文和结构摘要分别判定后合并 */
+async function splitBatch(
+  book: { title: string; author?: string | null },
+  summary: string,
+  context: Candidate[],
+  batch: Candidate[],
+  db: Database.Database,
+  blockedTotal: Set<number>,
+): Promise<ParsedBatch> {
   const mid = Math.ceil(batch.length / 2);
-  const first = await judgeBatch(book, summary, context, batch.slice(0, mid), db);
-  const second = await judgeBatch(book, summary, context, batch.slice(mid), db);
-  // 上文部分以后一半为准（与「重叠部分以后一批为准」一致）
+  const first = await judgeBatch(book, summary, context, batch.slice(0, mid), db, blockedTotal);
+  const second = await judgeBatch(book, summary, context, batch.slice(mid), db, blockedTotal);
+  // 上文部分以后一半为准（与「重叠部分以后一批为准」一致）；某一半没带上文时上文沿用另一半
   const byId = new Map<number, Label>();
   for (const l of [...first.labels, ...second.labels]) byId.set(l.id, overrideLabel(byId.get(l.id), l));
   return {
-    labels: [...context, ...batch].map(c => byId.get(c.id)!),
+    labels: [...context, ...batch].filter(c => byId.has(c.id)).map(c => byId.get(c.id)!),
     notes: [...first.notes, ...second.notes],
     repaired: first.repaired + second.repaired,
+    blocked: [...first.blocked, ...second.blocked],
   };
+}
+
+/** 被内容审核拦截的单行：不经 AI，按规则预判定类型（none 保守标为 noise/text，保留原文） */
+function blockedFallback(c: Candidate, blockedTotal: Set<number>): ParsedBatch {
+  blockedTotal.add(c.id);
+  if (blockedTotal.size > JUDGE_MAX_BLOCKED) {
+    throw new Error(`AI 调用失败：触发 AI 内容审核的候选行超过 ${JUDGE_MAX_BLOCKED} 行，可能是书名或作者本身被拦截，已停止整理`);
+  }
+  const label: Label = c.ruleHint === 'heading' ? { id: c.id, type: 'chapter' }
+    : c.ruleHint === 'volume' ? { id: c.id, type: 'volume' }
+    : { id: c.id, type: 'noise', noiseKind: 'text' };
+  return { labels: [label], notes: [], repaired: 0, blocked: [c.id] };
 }
 
 export async function judgeCandidates(
@@ -247,14 +291,16 @@ export async function judgeCandidates(
   // 按候选序号存放；重叠部分后一批覆盖前一批
   const labels: Label[] = new Array(candidates.length);
   const notes: string[] = [];
+  const blocked = new Set<number>();
 
   for (let b = 0; b < total; b++) {
     const start = b * JUDGE_BATCH_SIZE;
     const batch = candidates.slice(start, start + JUDGE_BATCH_SIZE);
-    const context = candidates.slice(Math.max(0, start - JUDGE_OVERLAP), start);
+    // 被内容审核拦截过的行不再进上文，保留兜底标签
+    const context = candidates.slice(Math.max(0, start - JUDGE_OVERLAP), start).filter(c => !blocked.has(c.id));
     let parsed: ParsedBatch;
     try {
-      parsed = await judgeBatch(book, structureSummary(candidates, labels.slice(0, start)), context, batch, db);
+      parsed = await judgeBatch(book, structureSummary(candidates, labels.slice(0, start), blocked), context, batch, db, blocked);
     } catch (e) {
       if (e instanceof InvalidBatch) throw new Error(`AI 判定失败：第 ${b + 1} 批（${e.message}）`);
       if (e instanceof AiCallFailed) throw new Error(`AI 调用失败：第 ${b + 1} 批（${e.message}）`);
@@ -265,6 +311,10 @@ export async function judgeCandidates(
     parsed.labels.forEach(l => { labels[l.id] = overrideLabel(labels[l.id], l); });
     notes.push(...parsed.notes);
     if (parsed.repaired > 0) notes.push(`第 ${b + 1} 批有 ${parsed.repaired} 条标签格式不全，已按保守方式处理`);
+    if (parsed.blocked.length > 0) {
+      const lines = parsed.blocked.map(id => `「${candidates[id].text.trim()}」`);
+      notes.push(`第 ${b + 1} 批有 ${parsed.blocked.length} 行触发 AI 内容审核，未经 AI 判定，已按规则预判处理：${lines.slice(0, MAX_LISTED_IDS).join('、')}${lines.length > MAX_LISTED_IDS ? ` 等 ${lines.length} 行` : ''}`);
+    }
     onBatch?.(b + 1, total);
   }
 

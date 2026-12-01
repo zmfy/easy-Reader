@@ -371,6 +371,8 @@ function initSchema(): void {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  // 是不是局域网书源：NULL = 还没判断（第一次使用时按解析结果判断并保存，见 opds-client/sources.ts）
+  try { database.exec('ALTER TABLE opds_sources ADD COLUMN is_lan INTEGER'); } catch { /* column exists */ }
   try { database.exec('ALTER TABLE books ADD COLUMN import_source_id TEXT'); } catch { /* column exists */ }
   try { database.exec('ALTER TABLE books ADD COLUMN import_source_name TEXT'); } catch { /* column exists */ }
   database.exec(`

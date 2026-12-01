@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { getDb } from '../db';
 import { authMiddleware, adminMiddleware } from '../middleware/auth';
 import { successResponse, errorResponse } from '../utils/response';
-import { listSources, createSource, updateSource, deleteSource, getSource, PasswordRequiredError, type OpdsSource } from '../services/opds-client/sources';
-import { opdsFetch, sameOrigin } from '../services/opds-client/fetch';
+import { listSources, createSource, updateSource, deleteSource, getSource, getSourceForFetch, PasswordRequiredError, type OpdsSource } from '../services/opds-client/sources';
+import { opdsFetch, sameOrigin, resolveIsLan } from '../services/opds-client/fetch';
 import { opdsErrorReason } from '../services/opds-client/errors';
 import { parseFeed, parseOpenSearch, type ParsedFeed } from '../services/opds-client/parse';
 import { annotateLibraryMatches } from '../services/opds-client/library-match';
@@ -131,7 +131,7 @@ const safe = (fn: (req: Request, res: Response) => Promise<void>) => (req: Reque
 
 router.get('/:id/feed', safe(async (req: Request, res: Response) => {
   const db = getDb();
-  const source = getSource(db, String(req.params.id));
+  const source = await getSourceForFetch(db, String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   const url = typeof req.query.url === 'string' && req.query.url ? req.query.url : source.url;
   try {
@@ -142,7 +142,7 @@ router.get('/:id/feed', safe(async (req: Request, res: Response) => {
 
 router.get('/:id/search', safe(async (req: Request, res: Response) => {
   const db = getDb();
-  const source = getSource(db, String(req.params.id));
+  const source = await getSourceForFetch(db, String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) { errorResponse(res, 422, 'VALIDATION_ERROR', '请输入搜索关键字'); return; }
@@ -160,7 +160,7 @@ router.get('/:id/search', safe(async (req: Request, res: Response) => {
 }));
 
 router.get('/:id/image', safe(async (req: Request, res: Response) => {
-  const source = getSource(getDb(), String(req.params.id));
+  const source = await getSourceForFetch(getDb(), String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   const url = typeof req.query.url === 'string' ? req.query.url : '';
   if (!url) { errorResponse(res, 422, 'VALIDATION_ERROR', '缺少图片地址'); return; }
@@ -209,11 +209,13 @@ router.post('/test', safe(async (req: Request, res: Response) => {
   }
   const storedPassword = stored && sameOrigin(url, stored.url) ? stored.password : null;
   const usePassword = password === null ? null : (password || storedPassword || null);
-  await sendTestResult(res, { id: id ?? '', name: stored?.name ?? '', url, username: username || null, password: usePassword });
+  // 临时测试：按此刻的解析结果判断是不是局域网书源（不保存）
+  const isLan = await resolveIsLan(url);
+  await sendTestResult(res, { id: id ?? '', name: stored?.name ?? '', url, username: username || null, password: usePassword, isLan });
 }));
 
 router.post('/:id/test', safe(async (req: Request, res: Response) => {
-  const source = getSource(getDb(), String(req.params.id));
+  const source = await getSourceForFetch(getDb(), String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   await sendTestResult(res, source);
 }));
@@ -248,11 +250,11 @@ function importErrorMessage(error: z.ZodError, body: unknown): string {
   return `第 ${index + 1} 本${title}的${name ?? '信息'}不合法`;
 }
 
-router.post('/:id/import', (req: Request, res: Response) => {
+router.post('/:id/import', safe(async (req: Request, res: Response) => {
   const parsed = importSchema.safeParse(req.body);
   if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', importErrorMessage(parsed.error, req.body)); return; }
   const db = getDb();
-  const source = getSource(db, String(req.params.id));
+  const source = await getSourceForFetch(db, String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   try {
     successResponse(res, startImport(db, source, parsed.data.items, req.user!.userId), '已开始导入');
@@ -264,7 +266,7 @@ router.post('/:id/import', (req: Request, res: Response) => {
     if (err instanceof ScanRunningError) { errorResponse(res, 409, 'BUSINESS_CONFLICT', err.message); return; }
     throw err;
   }
-});
+}));
 
 router.get('/import-jobs/:jobId', (req: Request, res: Response) => {
   const job = getImportJob(String(req.params.jobId));
