@@ -49,6 +49,7 @@ beforeAll(async () => {
     if (url.pathname === '/img.jpg') return send(Buffer.from([1, 2, 3]), 'image/jpeg');
     if (url.pathname === '/not-img') return send('<html></html>', 'text/html');
     if (url.pathname === '/nosearch') return send('<feed xmlns="http://www.w3.org/2005/Atom"><title>无搜索</title></feed>', ATOM);
+    if (url.pathname === '/tpl') return send('<feed xmlns="http://www.w3.org/2005/Atom"><title>模板</title><link rel="search" href="/opds/search?q={searchTerms}&amp;c={count}&amp;i={startIndex}&amp;p={startPage}&amp;l={language}&amp;e={inputEncoding}&amp;o={os:optional?}" type="application/atom+xml"/></feed>', ATOM);
     if (url.pathname === '/html') return send('<html></html>', 'text/html');
     if (url.pathname === '/secret') { if (req.headers.authorization) return send(fixture('easyreader-books.xml'), ATOM); return send('no', 'text/plain', 401); }
     send('nf', 'text/plain', 404);
@@ -67,6 +68,7 @@ afterAll(async () => {
   await new Promise<void>(r => upstream.close(() => r()));
 });
 
+const sourcesMod = require('../../src/services/opds-client/sources');
 const db = getDb();
 const hdr = (role: string) => ({ 'x-test-user': 'u', 'x-test-role': role });
 const get = (url: string, role = 'admin') => fetch(base + url, { headers: hdr(role) });
@@ -171,5 +173,29 @@ describe('书源浏览', () => {
     expect(typeof d.reason).toBe('string');
     db.prepare('UPDATE opds_sources SET url = ? WHERE id = ?').run('http://127.0.0.1:1/opds', sourceId);
     expect((await (await post(`/${sourceId}/test`)).json()).data).toEqual({ ok: false, reason: '连不上' });
+  });
+
+  it('OpenSearch 必选参数填默认值，URL 里没有花括号', async () => {
+    db.prepare('UPDATE opds_sources SET url = ? WHERE id = ?').run(`${upBase}/tpl`, sourceId);
+    const r = await get(`/${sourceId}/search?q=ab`);
+    expect(r.status).toBe(200);
+    expect(searchSeen).toHaveLength(1);
+    expect(searchSeen[0]).not.toMatch(/[{}]|%7B/i);
+    expect(searchSeen[0]).toContain('q=ab');
+    expect(searchSeen[0]).toContain('i=1');
+    expect(searchSeen[0]).toContain('l=*');
+    expect(searchSeen[0]).toContain('e=UTF-8');
+  });
+
+  it('getSource 抛错时返回 500 而不是挂起', async () => {
+    const spy = jest.spyOn(sourcesMod, 'getSource').mockImplementation(() => { throw new Error('boom'); });
+    const errSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const [m, u] of [['GET', `/${sourceId}/feed`], ['GET', `/${sourceId}/search?q=a`], ['GET', `/${sourceId}/image?url=x`], ['POST', `/${sourceId}/test`]]) {
+        const r = await fetch(base + u, { method: m, headers: hdr('admin'), signal: AbortSignal.timeout(3000) });
+        expect(r.status).toBe(500);
+        expect((await r.json()).code).toBe('INTERNAL_ERROR');
+      }
+    } finally { spy.mockRestore(); errSpy.mockRestore(); }
   });
 });

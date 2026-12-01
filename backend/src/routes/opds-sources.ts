@@ -106,8 +106,10 @@ async function resolveSearchTemplate(source: OpdsSource, description: string): P
 function fillTemplate(template: string, q: string): string {
   return template
     .replace(/\{searchTerms\}/g, encodeURIComponent(q))
-    .replace(/\{startPage\?\}/g, '1')
-    .replace(/\{[A-Za-z:]+\?\}/g, '');
+    .replace(/\{(?:\w+:)?(?:startPage|startIndex)\??\}/g, '1')
+    .replace(/\{(?:\w+:)?language\??\}/g, '*')
+    .replace(/\{(?:\w+:)?(?:inputEncoding|outputEncoding)\??\}/g, 'UTF-8')
+    .replace(/\{[^{}]*\}/g, '');
 }
 
 function feedPayload(db: ReturnType<typeof getDb>, feed: ParsedFeed, searchable: boolean) {
@@ -117,7 +119,15 @@ function feedPayload(db: ReturnType<typeof getDb>, feed: ParsedFeed, searchable:
   return { title: feed.title, entries, next: feed.next, prev: feed.prev, searchable };
 }
 
-router.get('/:id/feed', async (req: Request, res: Response) => {
+// Express 4 不接 async 抛错：任何未捕获异常（含 getSource / DB）统一转 500，避免请求挂起
+const safe = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response) => {
+  fn(req, res).catch(err => {
+    if (!res.headersSent) errorResponse(res, 500, 'INTERNAL_ERROR', '服务器内部错误');
+    console.error('[opds-sources]', err instanceof Error ? err.message : err);
+  });
+};
+
+router.get('/:id/feed', safe(async (req: Request, res: Response) => {
   const db = getDb();
   const source = getSource(db, String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
@@ -126,9 +136,9 @@ router.get('/:id/feed', async (req: Request, res: Response) => {
     const feed = await loadFeed(source, url);
     successResponse(res, feedPayload(db, feed, !!feed.searchDescription || !!cachedTemplate(source)));
   } catch (err) { sendUpstreamError(res, err); }
-});
+}));
 
-router.get('/:id/search', async (req: Request, res: Response) => {
+router.get('/:id/search', safe(async (req: Request, res: Response) => {
   const db = getDb();
   const source = getSource(db, String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
@@ -145,9 +155,9 @@ router.get('/:id/search', async (req: Request, res: Response) => {
     const feed = await loadFeed(source, fillTemplate(template, q));
     successResponse(res, feedPayload(db, feed, true));
   } catch (err) { sendUpstreamError(res, err); }
-});
+}));
 
-router.get('/:id/image', async (req: Request, res: Response) => {
+router.get('/:id/image', safe(async (req: Request, res: Response) => {
   const source = getSource(getDb(), String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   const url = typeof req.query.url === 'string' ? req.query.url : '';
@@ -163,9 +173,9 @@ router.get('/:id/image', async (req: Request, res: Response) => {
     });
     res.send(body);
   } catch (err) { sendUpstreamError(res, err); }
-});
+}));
 
-router.post('/:id/test', async (req: Request, res: Response) => {
+router.post('/:id/test', safe(async (req: Request, res: Response) => {
   const source = getSource(getDb(), String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   try {
@@ -176,6 +186,6 @@ router.post('/:id/test', async (req: Request, res: Response) => {
     if (!reason) { errorResponse(res, 500, 'INTERNAL_ERROR', '服务器内部错误'); return; }
     successResponse(res, { ok: false, reason });
   }
-});
+}));
 
 export default router;
