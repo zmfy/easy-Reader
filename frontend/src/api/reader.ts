@@ -60,7 +60,7 @@ export const readerApi = {
   getOrganize: (bookId: string) =>
     http.get<ApiResponse<OrganizeStatus>>(`/reader/${bookId}/organize`),
 
-  // 发起整理；已有进行中 / 待审核的任务时返回它
+  // 发起整理；已有进行中 / 待审核的任务时返回它（是否联网由「设置 → AI 设置」的联网搜索开关决定）
   requestOrganize: (bookId: string) =>
     http.post<ApiResponse<{ job: OrganizeJob }>>(`/reader/${bookId}/organize`),
 

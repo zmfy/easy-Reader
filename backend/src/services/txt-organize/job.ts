@@ -3,7 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import Database from 'better-sqlite3';
 import { getDb } from '../../db';
-import { isAiConfigured } from '../../ai/ai-manager';
+import { aiManager, isAiConfigured } from '../../ai/ai-manager';
 import { TxtParser } from '../../plugins/parser-txt';
 import { resolveRealPathInsideRoot } from '../../utils/path-safe';
 import { removeCoverFiles, saveCoverFile } from '../../utils/cover';
@@ -124,7 +124,9 @@ export function requestOrganize(
   }
 
   const id = randomUUID();
-  db.prepare("INSERT INTO txt_organize_jobs (id, book_id, requested_by, status) VALUES (?, ?, ?, 'pending')").run(id, bookId, user.userId);
+  // 联网与否按「设置 → AI 设置」的联网搜索开关，在入队时定下：之后改设置不影响已排队的任务
+  const webSearch = aiManager.isWebSearchEnabled(db) ? 1 : 0;
+  db.prepare("INSERT INTO txt_organize_jobs (id, book_id, requested_by, status, web_search) VALUES (?, ?, ?, 'pending', ?)").run(id, bookId, user.userId, webSearch);
   kickOrganizeWorker();
   return getJob(id, db)!;
 }
@@ -167,8 +169,8 @@ async function runWorker(): Promise<void> {
   const db = getDb();
   for (;;) {
     const job = db.prepare(
-      "SELECT id, book_id, requested_by FROM txt_organize_jobs WHERE status = 'pending' ORDER BY created_at, rowid LIMIT 1"
-    ).get() as { id: string; book_id: string; requested_by: string } | undefined;
+      "SELECT id, book_id, requested_by, web_search FROM txt_organize_jobs WHERE status = 'pending' ORDER BY created_at, rowid LIMIT 1"
+    ).get() as { id: string; book_id: string; requested_by: string; web_search: number | null } | undefined;
     if (!job) return;
     db.prepare("UPDATE txt_organize_jobs SET status = 'running', phase = NULL, error = NULL WHERE id = ?").run(job.id);
     const title = (db.prepare('SELECT title FROM books WHERE id = ?').get(job.book_id) as { title: string } | undefined)?.title ?? '已删除的书';
@@ -245,7 +247,7 @@ interface BookRow {
 }
 
 /** 跑一个任务，成功时返回审核批次 id；失败抛错 */
-async function runJob(job: { id: string; book_id: string; requested_by: string }, db: Database.Database): Promise<string> {
+async function runJob(job: { id: string; book_id: string; requested_by: string; web_search: number | null }, db: Database.Database): Promise<string> {
   const loadBook = () => db.prepare(
     'SELECT id, title, author, summary, category, cover_url, file_path FROM books WHERE id = ?'
   ).get(job.book_id) as BookRow | undefined;
@@ -272,7 +274,7 @@ async function runJob(job: { id: string; book_id: string; requested_by: string }
 
   // 2.5 全书定卷（失败不影响任务，退回逐批结果）
   setPhase.run('volumes', job.id);
-  const volumePlan = await planVolumes(candidates, judged.labels, { title: book.title, author: book.author }, db);
+  const volumePlan = await planVolumes(candidates, judged.labels, { title: book.title, author: book.author }, db, { webSearch: job.web_search === 1 });
   const structure = buildStructure(candidates, judged.labels, stat.size, volumePlan.plan);
   const notes = [...judged.notes, ...volumePlan.notes, ...structure.notes];
   setPhase.run('writing', job.id);
