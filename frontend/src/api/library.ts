@@ -143,6 +143,8 @@ export const libraryApi = {
     ai_fill?: 'all' | 'filled' | 'failed' | 'none';
     /** '1'：只看 AI 判定文件名与正文不符的书 */
     mismatch?: '1';
+    /** 仅管理员：'local' = 本地扫描入库，其余为书源名 */
+    source?: string;
     status?: 'normal' | 'problems' | 'duplicate' | 'duplicate_groups' | 'garbled' | 'damaged' | 'all';
   } = {}) =>
     http.get<PaginatedResponse<Book>>('/library', { params }),

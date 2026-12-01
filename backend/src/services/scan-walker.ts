@@ -389,7 +389,7 @@ function isUncheckedForExisting(h: BookHealth): boolean {
   return h.status === 'unreadable' || (h.status === 'damaged' && h.timedOut === true);
 }
 
-interface ScannedBookEx extends ScannedBook {
+export interface ScannedBookEx extends ScannedBook {
   file_format: string;
   file_size: number;
   file_mtime: number;
@@ -493,7 +493,7 @@ export function findOrphanBookIds(rows: Array<{ id: string; file_path: string }>
     .map(row => row.id);
 }
 
-async function processFile(
+export async function processFile(
   fullPath: string,
   options: ScanOptions,
   st: fs.Stats,

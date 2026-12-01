@@ -36,10 +36,11 @@
                       <li><strong>ai填充</strong> / <strong>已填充</strong>：只看已 AI 填充的书</li>
                       <li><strong>填充失败</strong>：只看 AI 填充失败的书</li>
                       <li><strong>错标</strong>：只看 AI 判定文件名与正文不是同一本书的</li>
+                      <li><strong>外部导入</strong>：只看从外部书源导入的书（导入自哪个书源，见书籍详情）</li>
                     </template>
                   </ul>
                   <div v-if="authStore.isAdmin" class="help-note">
-                    「重复 / ai填充 / 填充失败 / 错标」为精确触发的筛选词，输入其它内容均按书名/作者搜索。
+                    「重复 / ai填充 / 填充失败 / 错标 / 外部导入」为精确触发的筛选词，输入其它内容均按书名/作者搜索。
                   </div>
                 </div>
               </el-popover>
@@ -209,6 +210,7 @@ function resolveListParams(): ListParams {
     if (raw === 'ai填充' || raw === '已填充') return { ...base, ai_fill: 'filled' }
     if (raw === '填充失败') return { ...base, ai_fill: 'failed' }
     if (raw === '错标') return { ...base, mismatch: '1' }
+    if (raw === '外部导入') return { ...base, source: 'imported' }
   }
   return { ...base, search: raw || undefined }
 }

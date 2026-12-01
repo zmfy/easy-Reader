@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog">
+<id>https://www.example.org/ebooks/search.opds/</id>
+<title>Search Results</title>
+<updated>2026-11-30T10:00:00Z</updated>
+<link rel="self" href="https://www.example.org/ebooks/search.opds/?query=dickens" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+<link rel="search" href="https://www.example.org/ebooks/search.opds/?query={searchTerms}" type="application/atom+xml"/>
+<entry>
+<id>https://www.example.org/ebooks/98.opds</id>
+<title>A Tale of Two Cities</title>
+<updated>2026-11-30T10:00:00Z</updated>
+<author><name>Dickens, Charles</name><uri>https://www.example.org/ebooks/author/37</uri></author>
+<category scheme="http://purl.org/dc/terms/LCSH" term="France -- History -- Revolution, 1789-1799 -- Fiction" label="France -- History -- Revolution"/>
+<summary>Historical fiction.</summary>
+<link rel="http://opds-spec.org/image" href="https://www.example.org/cache/epub/98/pg98.cover.medium.jpg" type="image/jpeg"/>
+<link rel="http://opds-spec.org/acquisition/open-access" href="https://www.example.org/ebooks/98.epub.noimages" type="application/epub+zip" title="EPUB (no images)"/>
+<link rel="http://opds-spec.org/acquisition/open-access" href="https://www.example.org/ebooks/98.txt.utf-8" type="text/plain; charset=utf-8"/>
+<link rel="http://opds-spec.org/acquisition/open-access" href="https://www.example.org/ebooks/98.fb2.zip" type="application/x-zip-compressed-fb2"/>
+</entry>
+<entry>
+<id>https://www.example.org/ebooks/1.opds</id>
+<title>Old Chinese Novel</title>
+<updated>2026-11-30T10:00:00Z</updated>
+<link rel="http://opds-spec.org/acquisition/open-access" href="https://www.example.org/files/novel.umd" type="application/octet-stream"/>
+<link rel="http://opds-spec.org/acquisition/open-access" href="https://www.example.org/files/novel.pdf" type="application/pdf"/>
+</entry>
+</feed>

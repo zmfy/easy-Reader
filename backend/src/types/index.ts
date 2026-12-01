@@ -325,6 +325,7 @@ export type AuditAction =
   | 'opds_enable'
   | 'opds_reset'
   | 'opds_disable'
+  | 'opds_import'
   | 'organize_apply'
   | 'organize_restore';
 

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+<id>urn:calibre:all</id>
+<title>All books</title>
+<updated>2026-11-30T10:00:00+00:00</updated>
+<link rel="self" href="/opds/navcatalog/4f6e" type="application/atom+xml;profile=opds-catalog"/>
+<link rel="start" href="/opds" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+<link rel="search" href="/opds/osd" type="application/opensearchdescription+xml"/>
+<link rel="next" href="/opds/navcatalog/4f6e?offset=25" type="application/atom+xml;profile=opds-catalog"/>
+<entry>
+<title>Pride and Prejudice</title>
+<id>urn:uuid:11111111-2222-3333-4444-555555555555</id>
+<updated>2026-11-30T10:00:00+00:00</updated>
+<author><name>Jane Austen</name></author>
+<author><name>Editor Two</name></author>
+<category term="Romance" label="Romance"/>
+<category term="Classic" label="Classic"/>
+<content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>A <b>classic</b> novel.</p><p>Second &amp; last paragraph.</p></div></content>
+<link rel="http://opds-spec.org/image" href="/get/cover/1" type="image/jpeg"/>
+<link rel="http://opds-spec.org/image/thumbnail" href="/get/thumb/1" type="image/jpeg"/>
+<link rel="http://opds-spec.org/acquisition" href="/get/AZW3/1" type="application/vnd.amazon.ebook" title="AZW3"/>
+<link rel="http://opds-spec.org/acquisition" href="/get/PDF/1" type="application/pdf" title="PDF"/>
+<link rel="http://opds-spec.org/acquisition" href="/get/EPUB/1" type="application/epub+zip" title="EPUB"/>
+</entry>
+<entry>
+<title>Only Mobi Book</title>
+<id>urn:uuid:22222222-2222-3333-4444-555555555555</id>
+<updated>2026-11-30T10:00:00+00:00</updated>
+<content type="html">&lt;p&gt;Escaped &lt;i&gt;html&lt;/i&gt; summary&lt;/p&gt;</content>
+<link rel="http://opds-spec.org/acquisition" href="/get/MOBI/2" type="application/x-mobipocket-ebook" title="MOBI"/>
+</entry>
+<entry>
+<title>Paid Book</title>
+<id>urn:uuid:33333333-2222-3333-4444-555555555555</id>
+<updated>2026-11-30T10:00:00+00:00</updated>
+<link rel="http://opds-spec.org/acquisition/buy" href="/buy/3" type="text/html"/>
+<link rel="http://opds-spec.org/acquisition/borrow" href="/borrow/3" type="application/atom+xml;type=entry;profile=opds-catalog"/>
+<link rel="http://opds-spec.org/acquisition/sample" href="/sample/3.epub" type="application/epub+zip"/>
+</entry>
+<entry>
+<title>Sample Plus Open</title>
+<id>urn:uuid:44444444-2222-3333-4444-555555555555</id>
+<updated>2026-11-30T10:00:00+00:00</updated>
+<link rel="http://opds-spec.org/acquisition/sample" href="/sample/4.epub" type="application/epub+zip"/>
+<link rel="http://opds-spec.org/acquisition" href="/get/TXT/4" type="text/plain"/>
+</entry>
+</feed>
