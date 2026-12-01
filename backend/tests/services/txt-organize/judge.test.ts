@@ -404,4 +404,54 @@ describe('judgeCandidates', () => {
     await judgeCandidates(makeCands(700), book, db, (done, total) => calls.push([done, total]));
     expect(calls).toEqual([[1, 3], [2, 3], [3, 3]]);
   });
+
+  describe('AI 内容审核拦截（MiniMax new_sensitive）', () => {
+    const blockedError = () => new Error('MiniMax API error: 422 - {"type":"error","error":{"type":"unprocessable_entity_error","message":"input new_sensitive (1026)","http_code":"422"}}');
+    /** 提示词里出现「土包子」就被拦，其余正常返回 chapter */
+    const censor = async (prompt: string) => {
+      if (prompt.includes('土包子')) throw blockedError();
+      return chapterJson(idsIn(prompt));
+    };
+
+    it('不重试同一内容；拆批定位到被拦的行，该行按规则预判处理并写入 notes，其余行照常由 AI 判定', async () => {
+      const cands = makeCands(200);
+      cands[37].text = '第37章 这土包子是谁？';
+      cands[38].prevSnippet = '第37章 这土包子是谁？';
+      cands[38].ruleHint = 'none';
+      const spy = jest.spyOn(aiManager, 'chat').mockImplementation(censor);
+      const timeout = jest.spyOn(global, 'setTimeout');
+      const res = await judgeCandidates(cands, book, db);
+      expect(timeout).not.toHaveBeenCalled();
+      expect(res.labels).toHaveLength(200);
+      expect(res.labels[37]).toEqual({ id: 37, type: 'chapter' });
+      expect(res.labels[38]).toEqual({ id: 38, type: 'noise', noiseKind: 'text' });
+      expect(res.notes.join('\n')).toMatch(/2 行触发 AI 内容审核/);
+      expect(res.notes.join('\n')).toContain('第37章 这土包子是谁？');
+      // 拆批次数有限：对半拆到单行，不是逐行调用
+      expect(spy.mock.calls.length).toBeLessThan(40);
+    });
+
+    it('被拦的行不进入下一批的上文重叠和结构摘要', async () => {
+      const cands = makeCands(400);
+      cands[295].text = '第295章 土包子';
+      const prompts: string[] = [];
+      jest.spyOn(aiManager, 'chat').mockImplementation(async (prompt: string) => {
+        prompts.push(prompt);
+        return censor(prompt);
+      });
+      const res = await judgeCandidates(cands, book, db);
+      expect(res.labels[295]).toEqual({ id: 295, type: 'chapter' });
+      expect(res.labels[399].type).toBe('chapter');
+      const last = prompts[prompts.length - 1];
+      expect(idsIn(last)).not.toContain(295);
+      expect(idsIn(last)).toContain(296);
+    });
+
+    it('被拦的行过多（如书名本身触发）→ 停止并报错，不无限拆分', async () => {
+      const spy = jest.spyOn(aiManager, 'chat').mockRejectedValue(blockedError());
+      await expect(judgeCandidates(makeCands(300), { title: '土包子', author: null }, db))
+        .rejects.toThrow(/内容审核/);
+      expect(spy.mock.calls.length).toBeLessThan(200);
+    });
+  });
 });
