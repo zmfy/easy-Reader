@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { AddressInfo } from 'net';
-import { opdsFetch, opdsDownloadToFile, sameOrigin, OpdsFetchError, _setLimitsForTesting, _resetLimitsForTesting } from '../../../src/services/opds-client/fetch';
+import { opdsFetch, opdsDownloadToFile, sameOrigin, OpdsFetchError, _setLimitsForTesting, _resetLimitsForTesting, isBlockedAddress, _setLookupForTesting, _resetLookupForTesting } from '../../../src/services/opds-client/fetch';
 import type { OpdsSource } from '../../../src/services/opds-client/sources';
 
 let srcServer: http.Server;
@@ -24,6 +24,11 @@ function mkSource(extra: Partial<OpdsSource> = {}): OpdsSource {
 beforeAll(async () => {
   cdnServer = http.createServer((req, res) => {
     cdnSeen.push(req.headers);
+    if (req.url === '/back') {
+      res.writeHead(302, { location: `${srcBase}/opds` });
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('from-cdn');
   });
@@ -37,6 +42,21 @@ beforeAll(async () => {
     } else if (url === '/to-cdn') {
       res.writeHead(302, { location: `${cdnBase}/file` });
       res.end();
+    } else if (url === '/aba') {
+      res.writeHead(302, { location: `${cdnBase}/back` });
+      res.end();
+    } else if (url === '/to-file') {
+      res.writeHead(302, { location: 'file:///etc/passwd' });
+      res.end();
+    } else if (url === '/to-ftp') {
+      res.writeHead(302, { location: 'ftp://example.com/x' });
+      res.end();
+    } else if (url === '/to-localhost') {
+      res.writeHead(302, { location: `${cdnBase.replace('127.0.0.1', 'localhost')}/x` });
+      res.end();
+    } else if (url === '/cl') {
+      res.writeHead(200, { 'content-length': '99999' });
+      res.flushHeaders();
     } else if (url === '/loop') {
       res.writeHead(302, { location: '/loop' });
       res.end();
@@ -73,6 +93,7 @@ beforeEach(() => {
   srcSeen.length = 0;
   cdnSeen.length = 0;
   _resetLimitsForTesting();
+  _resetLookupForTesting();
 });
 
 const expectCode = async (p: Promise<unknown>, code: string, status?: number) => {
@@ -126,6 +147,57 @@ describe('opdsFetch', () => {
     await expectCode(opdsFetch(mkSource(), `${srcBase}/loop`, { kind: 'feed' }), 'network');
   });
 
+  it('content-length 超过上限 → too_large（不读 body）', async () => {
+    _setLimitsForTesting({ feed: 1024 });
+    await expectCode(opdsFetch(mkSource(), `${srcBase}/cl`, { kind: 'feed' }), 'too_large');
+  });
+
+  it('A→B→A 重定向：A 两次都带认证，B 不带', async () => {
+    const r = await opdsFetch(mkSource(), `${srcBase}/aba`, { kind: 'feed' });
+    expect(r.body.toString()).toBe('<feed/>');
+    expect(srcSeen).toHaveLength(2);
+    expect(srcSeen[0].authorization).toBeDefined();
+    expect(srcSeen[1].authorization).toBeDefined();
+    expect(cdnSeen[0].authorization).toBeUndefined();
+  });
+
+  it('重定向到 file:/ftp: → bad_url', async () => {
+    await expectCode(opdsFetch(mkSource(), `${srcBase}/to-file`, { kind: 'feed' }), 'bad_url');
+    await expectCode(opdsFetch(mkSource(), `${srcBase}/to-ftp`, { kind: 'feed' }), 'bad_url');
+  });
+
+  it('同主机 http→https 重定向不带认证', async () => {
+    const calls: Array<{ url: string; auth?: string }> = [];
+    const spy = jest.spyOn(global, 'fetch').mockImplementation((async (u: any, init: any) => {
+      calls.push({ url: String(u), auth: init?.headers?.Authorization });
+      if (calls.length === 1) return new Response(null, { status: 302, headers: { location: 'https://127.0.0.1:1/opds' } });
+      return new Response('ok', { status: 200 });
+    }) as any);
+    try {
+      await opdsFetch(mkSource({ url: 'http://127.0.0.1:1/opds' }), 'http://127.0.0.1:1/opds', { kind: 'feed' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls[0].auth).toBeDefined();
+    expect(calls[1].auth).toBeUndefined();
+  });
+
+  it('重定向到不同主机名且解析为回环地址 → bad_url', async () => {
+    await expectCode(opdsFetch(mkSource(), `${srcBase}/to-localhost`, { kind: 'feed' }), 'bad_url');
+  });
+
+  it('不同主机名解析为公网地址 → 放行且不带认证', async () => {
+    _setLookupForTesting(async () => [{ address: '93.184.216.34' }]);
+    const r = await opdsFetch(mkSource(), `${srcBase}/to-localhost`, { kind: 'feed' });
+    expect(r.body.toString()).toBe('from-cdn');
+    expect(cdnSeen[0].authorization).toBeUndefined();
+  });
+
+  it('与书源同主机名的内网地址放行（局域网书源）', async () => {
+    const r = await opdsFetch(mkSource(), `${srcBase}/opds`, { kind: 'feed' });
+    expect(r.body.toString()).toBe('<feed/>');
+  });
+
   it('非 http(s) → bad_url', async () => {
     await expectCode(opdsFetch(mkSource(), 'file:///etc/passwd', { kind: 'feed' }), 'bad_url');
     await expectCode(opdsFetch(mkSource(), 'not a url', { kind: 'feed' }), 'bad_url');
@@ -156,6 +228,14 @@ describe('opdsDownloadToFile', () => {
     expect(fs.existsSync(dest)).toBe(false);
   });
 
+  it('首个数据块就超限 → destPath 不残留', async () => {
+    _setLimitsForTesting({ book: 1 });
+    const dest = path.join(dir, 'd.part');
+    await expectCode(opdsDownloadToFile(mkSource(), `${srcBase}/big`, dest), 'too_large');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fs.existsSync(dest)).toBe(false);
+  });
+
   it('错误状态 → 抛错且不留文件', async () => {
     const dest = path.join(dir, 'c.part');
     await expectCode(opdsDownloadToFile(mkSource(), `${srcBase}/401`, dest), 'auth');
@@ -172,4 +252,18 @@ describe('sameOrigin', () => {
     expect(sameOrigin('http://a.com/x', 'http://b.com/x')).toBe(false);
     expect(sameOrigin('bad', 'http://b.com/x')).toBe(false);
   });
+});
+
+describe('isBlockedAddress', () => {
+  it.each([
+    '127.0.0.1', '127.8.8.8', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1',
+    '169.254.169.254', '0.0.0.0', '100.64.0.1', '100.127.255.255',
+    '::1', '::', 'fe80::1', 'fc00::1', 'fd12:3456::1',
+    '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:10.0.0.1', '::ffff:a9fe:a9fe',
+  ])('拦截 %s', (ip) => expect(isBlockedAddress(ip)).toBe(true));
+
+  it.each([
+    '8.8.8.8', '93.184.216.34', '172.15.0.1', '172.32.0.1', '100.63.0.1', '100.128.0.1',
+    '2606:4700::1111', '::ffff:8.8.8.8', '::ffff:808:808',
+  ])('放行 %s', (ip) => expect(isBlockedAddress(ip)).toBe(false));
 });
