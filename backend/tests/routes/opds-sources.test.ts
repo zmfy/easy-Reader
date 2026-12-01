@@ -95,6 +95,43 @@ describe('书源管理', () => {
     expect((await admin('PUT', `/${ok.id}`, { url: 'ftp://x' })).status).toBe(422);
   });
 
+  it('换了书源地址（不同主机）且密码留空：422 要求重新输入；给新密码或 null 可以保存；同主机换路径照常', async () => {
+    const c = (await (await admin('POST', '', { name: 'pw', url: 'https://a.example/opds', username: 'bob', password: 'secret' })).json()).data;
+    const pw = () => (db.prepare('SELECT url, password FROM opds_sources WHERE id = ?').get(c.id) as { url: string; password: string | null });
+    for (const body of [{ url: 'https://evil.example/opds' }, { url: 'https://evil.example/opds', password: '' }]) {
+      const r = await admin('PUT', `/${c.id}`, body);
+      expect(r.status).toBe(422);
+      expect((await r.json()).message).toBe('换了书源地址，请重新输入密码（或勾选清除密码）');
+      expect(pw()).toEqual({ url: 'https://a.example/opds', password: 'secret' });
+    }
+    // 同源换路径：留空 = 沿用
+    expect((await admin('PUT', `/${c.id}`, { url: 'https://a.example/other' })).status).toBe(200);
+    expect(pw()).toEqual({ url: 'https://a.example/other', password: 'secret' });
+    expect((await admin('PUT', `/${c.id}`, { url: 'https://b.example/opds', password: 'new' })).status).toBe(200);
+    expect(pw()).toEqual({ url: 'https://b.example/opds', password: 'new' });
+    expect((await admin('PUT', `/${c.id}`, { url: 'https://c.example/opds', password: null })).status).toBe(200);
+    expect(pw()).toEqual({ url: 'https://c.example/opds', password: null });
+    // 没保存密码时换地址不受限
+    expect((await admin('PUT', `/${c.id}`, { url: 'https://d.example/opds' })).status).toBe(200);
+  });
+
+  it('地址里带用户名或密码：422 并提示填到下面的栏里', async () => {
+    const msg = '请把用户名和密码填在下面的栏里，不要写在地址里';
+    for (const url of ['https://bob:secret@a.example/opds', 'https://bob@a.example/opds', 'https://:secret@a.example/opds']) {
+      const r = await admin('POST', '', { name: 'cred', url });
+      expect(r.status).toBe(422);
+      expect((await r.json()).message).toBe(msg);
+      const t = await admin('POST', '/test', { url });
+      expect(t.status).toBe(422);
+      expect((await t.json()).message).toBe(msg);
+    }
+    const ok = (await (await admin('POST', '', { name: 'ok', url: 'https://a.example/opds' })).json()).data;
+    const r = await admin('PUT', `/${ok.id}`, { url: 'https://bob:secret@a.example/opds' });
+    expect(r.status).toBe(422);
+    expect((await r.json()).message).toBe(msg);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM opds_sources WHERE url LIKE ?').get('%@%')).toEqual({ n: 0 });
+  });
+
   it('名称重复 409', async () => {
     await admin('POST', '', { name: 'dup', url: 'https://a.example' });
     const r = await admin('POST', '', { name: 'dup', url: 'https://b.example' });
@@ -143,6 +180,25 @@ describe('导入接口', () => {
     expect((await send('POST', `/${s.id}/import`, 'user', { items: [book] })).status).toBe(403);
   });
 
+  it('简介过长截断而不是整批拒绝；长下载地址可以；不合法时说清楚是哪本哪项', async () => {
+    const s = (await (await admin('POST', '', { name: 'src', url: 'https://a.example' })).json()).data;
+    const start = jest.spyOn(importSvc, 'startImport').mockReturnValue({ id: 'j', sourceId: s.id, total: 1, done: 0, status: 'running', results: [] });
+    const longHref = 'https://a.example/' + 'x'.repeat(5000) + '.epub';
+    const r = await admin('POST', `/${s.id}/import`, { items: [{ ...book, summary: '简'.repeat(30000), cover: longHref, download: { href: longHref, format: 'epub' } }] });
+    expect(r.status).toBe(200);
+    const passed = start.mock.calls[0][2] as Array<{ summary: string; download: { href: string } }>;
+    expect(passed[0].summary).toHaveLength(20000);
+    expect(passed[0].download.href).toBe(longHref);
+
+    const tooMany = await admin('POST', `/${s.id}/import`, { items: Array(201).fill(book) });
+    expect((await tooMany.json()).message).toBe('一次只能导入 1–200 本');
+    const badFormat = await admin('POST', `/${s.id}/import`, { items: [book, { ...book, download: { href: 'x', format: 'mobi' } }] });
+    expect((await badFormat.json()).message).toBe('第 2 本《t》的下载地址不合法');
+    const hugeHref = await admin('POST', `/${s.id}/import`, { items: [{ ...book, download: { href: 'h'.repeat(9000), format: 'epub' } }] });
+    expect(hugeHref.status).toBe(422);
+    expect((await hugeHref.json()).message).toBe('第 1 本《t》的下载地址不合法');
+  });
+
   it('已有任务 409 带 jobId；查任务进度，不存在 404', async () => {
     const s = (await (await admin('POST', '', { name: 'src', url: 'https://a.example' })).json()).data;
     jest.spyOn(importSvc, 'startImport').mockImplementation(() => { throw new importSvc.ImportBusyError('j9'); });
@@ -155,7 +211,7 @@ describe('导入接口', () => {
     jest.spyOn(importSvc, 'startImport').mockImplementation(() => { throw new importSvc.ScanRunningError(); });
     const busy = await admin('POST', `/${s.id}/import`, { items: [book] });
     expect(busy.status).toBe(409);
-    expect((await busy.json()).message).toBe('正在扫描书库，请稍后再导入');
+    expect((await busy.json()).message).toBe('正在扫描书库或批量补全，请稍后再导入');
     expect((await admin('GET', '/import-jobs/zz')).status).toBe(404);
   });
 });

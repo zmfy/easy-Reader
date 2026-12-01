@@ -59,7 +59,7 @@ export class ImportBusyError extends Error {
 
 export class ScanRunningError extends Error {
   constructor() {
-    super('正在扫描书库，请稍后再导入');
+    super('正在扫描书库或批量补全，请稍后再导入');
     this.name = 'ScanRunningError';
   }
 }

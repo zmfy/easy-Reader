@@ -217,6 +217,30 @@ describe('书源浏览', () => {
       expect(rows()).toEqual(before);
     });
 
+    it('带 id 但换了主机且密码留空：不把已保存的密码发给新主机', async () => {
+      const seen: Array<string | undefined> = [];
+      const other = http.createServer((req, res) => {
+        seen.push(req.headers.authorization);
+        res.writeHead(401, { 'content-type': 'text/plain' }); res.end('no');
+      });
+      await new Promise<void>(r => other.listen(0, '127.0.0.1', () => r()));
+      try {
+        sourcesMod.updateSource(db, sourceId, { url: `${upBase}/opds`, username: 'u', password: 'pw' });
+        const otherUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}/opds`;
+        for (const body of [{ id: sourceId, url: otherUrl, username: 'u' }, { id: sourceId, url: otherUrl, username: 'u', password: '' }]) {
+          const r = await postJson(body);
+          expect((await r.json()).data).toEqual({ ok: false, reason: '用户名或密码不对' });
+        }
+        expect(seen.length).toBeGreaterThan(0);
+        expect(seen.some(h => h === 'Basic ' + Buffer.from('u:pw').toString('base64'))).toBe(false);
+        // 换主机但填了新密码：用新密码
+        await postJson({ id: sourceId, url: otherUrl, username: 'u', password: 'neu' });
+        expect(seen[seen.length - 1]).toBe('Basic ' + Buffer.from('u:neu').toString('base64'));
+      } finally {
+        await new Promise<void>(r => other.close(() => r()));
+      }
+    });
+
     it('地址不合法 422；书源 id 不存在 404；读者 403', async () => {
       expect((await postJson({ url: 'ftp://x/opds' })).status).toBe(422);
       expect((await postJson({ id: 'nope', url: `${upBase}/opds` })).status).toBe(404);

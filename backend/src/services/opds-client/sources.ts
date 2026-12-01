@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
+import { sameOrigin } from './fetch';
 
 // 外部 OPDS 书源。密码只在服务内部（取数时）用，对外一律只给 has_password
 export interface OpdsSource {
@@ -33,6 +34,14 @@ export interface OpdsSourcePatch {
   username?: string | null;
   // 空串或不传 = 不改，null = 清除
   password?: string | null;
+}
+
+// 换到别的主机时不能沿用旧密码（否则会把密码发给新地址，可能是填错或伪造的主机）
+export class PasswordRequiredError extends Error {
+  constructor() {
+    super('换了书源地址，请重新输入密码（或勾选清除密码）');
+    this.name = 'PasswordRequiredError';
+  }
 }
 
 interface Row extends OpdsSource { created_at: string; updated_at: string }
@@ -73,6 +82,9 @@ export function createSource(db: Database.Database, input: OpdsSourceInput): Opd
 export function updateSource(db: Database.Database, id: string, input: OpdsSourcePatch): OpdsSourceView | undefined {
   const cur = getSource(db, id);
   if (!cur) return undefined;
+  if (cur.password && input.url !== undefined && !sameOrigin(input.url, cur.url) && input.password !== null && !input.password) {
+    throw new PasswordRequiredError();
+  }
   const password = input.password === null ? null : input.password ? input.password : cur.password;
   const username = input.username === undefined ? cur.username : input.username || null;
   db.prepare('UPDATE opds_sources SET name = ?, url = ?, username = ?, password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')

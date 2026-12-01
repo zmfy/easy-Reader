@@ -158,6 +158,8 @@ function parseEntry(entry: Element, baseUrl: string): NavEntry | BookEntry | und
   if (best) book.download = best;
   else if (acq.length > 0) book.unsupported = `只有 ${unsupportedFormatName(acq[0].type, acq[0].href)} 格式`;
   else book.unsupported = '需要购买或借阅';
+  // 没有 <id> 的条目要有各自的 id：否则选中一本等于选中全部、封面错位
+  if (!book.id) book.id = book.download?.href || book.cover || book.thumbnail || title;
   return book;
 }
 

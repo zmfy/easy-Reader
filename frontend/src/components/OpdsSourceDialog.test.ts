@@ -5,6 +5,11 @@ import { mount, config, flushPromises } from '@vue/test-utils'
 vi.mock('@/api/opds-sources', () => ({
   opdsSourcesApi: { create: vi.fn(), update: vi.fn(), test: vi.fn(), testInline: vi.fn() },
 }))
+vi.mock('element-plus', async (orig) => ({
+  ...(await orig<typeof import('element-plus')>()),
+  ElMessage: { error: vi.fn(), success: vi.fn() },
+}))
+import { ElMessage } from 'element-plus'
 import { opdsSourcesApi } from '@/api/opds-sources'
 import OpdsSourceDialog from './OpdsSourceDialog.vue'
 
@@ -50,5 +55,26 @@ describe('OpdsSourceDialog', () => {
     expect(api.update).not.toHaveBeenCalled()
     expect(api.testInline).toHaveBeenCalledWith({ id: 's1', url: 'http://nas2/opds', username: 'u' })
     expect(w.text()).toContain('连接失败：用户名或密码不对')
+  })
+
+  it('地址换到别的主机：密码栏提示需要重新输入；同主机换路径仍是「留空不改」', async () => {
+    const w = await open(saved)
+    const pwd = () => w.findAll('input').find(i => i.attributes('type') === 'password')!.attributes('placeholder')
+    expect(pwd()).toBe('已保存，留空不改')
+    await w.findAll('input')[1].setValue('http://nas/other')
+    expect(pwd()).toBe('已保存，留空不改')
+    await w.findAll('input')[1].setValue('http://evil/opds')
+    expect(pwd()).toBe('换了地址，需要重新输入密码')
+  })
+
+  it('保存被拒（换了地址要重新输入密码）时提示后端给的原因，不关闭弹窗', async () => {
+    const msg = '换了书源地址，请重新输入密码（或勾选清除密码）'
+    api.update.mockRejectedValueOnce({ response: { status: 422, data: { success: false, message: msg } } })
+    const w = await open(saved)
+    await w.findAll('input')[1].setValue('http://evil/opds')
+    await clickButton(w, '保存')
+    expect(api.update).toHaveBeenCalledWith('s1', { name: '我的书库', url: 'http://evil/opds', username: 'u' })
+    expect(ElMessage.error).toHaveBeenCalledWith(msg)
+    expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 })

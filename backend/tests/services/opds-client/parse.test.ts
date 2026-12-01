@@ -36,6 +36,25 @@ describe('opds-client parseFeed', () => {
     expect((e.entries[0] as BookEntry).summary).toBe('地球文明与三体文明的接触。\n第二行');
   });
 
+  it('条目没有 <id>：用下载地址 / 封面 / 缩略图 / 书名兜底，彼此不同', () => {
+    const ACQ = 'http://opds-spec.org/acquisition';
+    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><title>无 id</title>
+      <entry><title>甲</title><link rel="${ACQ}" href="/a.epub" type="application/epub+zip"/></entry>
+      <entry><title>乙</title><link rel="http://opds-spec.org/image" href="/b.jpg"/><link rel="${ACQ}" href="/b.mobi" type="application/x-mobipocket-ebook"/></entry>
+      <entry><title>丙</title><link rel="http://opds-spec.org/image/thumbnail" href="/c-t.jpg"/><link rel="http://opds-spec.org/acquisition/buy" href="/c"/></entry>
+      <entry><title>丁</title><link rel="http://opds-spec.org/acquisition/buy" href="/d"/></entry>
+      <entry><id> urn:x </id><title>戊</title><link rel="${ACQ}" href="/e.epub" type="application/epub+zip"/></entry>
+    </feed>`;
+    const ids = (parseFeed(xml, 'https://lib.example.com/opds/').entries as BookEntry[]).map(b => b.id);
+    expect(ids).toEqual([
+      'https://lib.example.com/a.epub',
+      'https://lib.example.com/b.jpg',
+      'https://lib.example.com/c-t.jpg',
+      '丁',
+      'urn:x',
+    ]);
+  });
+
   it('多个下载链接选 EPUB', () => {
     const feed = parseFeed(fx('calibre-books.xml'), 'https://cal.example.com/opds/x');
     const b = feed.entries[0] as BookEntry;

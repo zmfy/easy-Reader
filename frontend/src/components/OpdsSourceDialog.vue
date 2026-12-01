@@ -31,7 +31,7 @@
           show-password
           autocomplete="new-password"
           :disabled="clearPassword"
-          :placeholder="current?.has_password ? '已保存，留空不改' : '不需要登录就留空'"
+          :placeholder="passwordPlaceholder"
         />
         <el-checkbox v-if="current?.has_password" v-model="clearPassword" class="clear-password">清除已保存的密码</el-checkbox>
       </el-form-item>
@@ -73,6 +73,22 @@ const testing = ref(false)
 const testResult = ref<{ ok: true; title: string } | { ok: false; reason: string } | null>(null)
 
 const canSave = computed(() => !!form.name.trim() && !!form.url.trim())
+
+function originOf(u: string): string | null {
+  try {
+    const p = new URL(u.trim())
+    return `${p.protocol}//${p.host}`
+  } catch {
+    return null
+  }
+}
+
+// 换到别的主机时后端不会沿用已保存的密码（不把密码发给新地址）
+const originChanged = computed(() => !!current.value && originOf(form.url) !== originOf(current.value.url))
+const passwordPlaceholder = computed(() => {
+  if (!current.value?.has_password) return '不需要登录就留空'
+  return originChanged.value ? '换了地址，需要重新输入密码' : '已保存，留空不改'
+})
 
 function reset() {
   current.value = props.source

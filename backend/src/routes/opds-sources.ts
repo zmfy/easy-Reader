@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { getDb } from '../db';
 import { authMiddleware, adminMiddleware } from '../middleware/auth';
 import { successResponse, errorResponse } from '../utils/response';
-import { listSources, createSource, updateSource, deleteSource, getSource, type OpdsSource } from '../services/opds-client/sources';
-import { opdsFetch } from '../services/opds-client/fetch';
+import { listSources, createSource, updateSource, deleteSource, getSource, PasswordRequiredError, type OpdsSource } from '../services/opds-client/sources';
+import { opdsFetch, sameOrigin } from '../services/opds-client/fetch';
 import { opdsErrorReason } from '../services/opds-client/errors';
 import { parseFeed, parseOpenSearch, type ParsedFeed } from '../services/opds-client/parse';
 import { annotateLibraryMatches } from '../services/opds-client/library-match';
@@ -14,7 +14,11 @@ import { startImport, getImportJob, ImportBusyError, ScanRunningError } from '..
 const router = Router();
 router.use(authMiddleware, adminMiddleware);
 
-const httpUrl = z.string().max(2000).url().refine(u => /^https?:\/\//i.test(u), 'url 必须是 http(s) 地址');
+// 账号密码只能填在单独的栏里：写进地址会被原样存下并在列表接口里返回
+const CREDS_IN_URL = '请把用户名和密码填在下面的栏里，不要写在地址里';
+const httpUrl = z.string().max(2000).url()
+  .refine(u => /^https?:\/\//i.test(u), 'url 必须是 http(s) 地址')
+  .refine(u => { try { const p = new URL(u); return !p.username && !p.password; } catch { return true; } }, CREDS_IN_URL);
 const createSchema = z.object({
   name: z.string().trim().min(1).max(80),
   url: httpUrl,
@@ -22,6 +26,11 @@ const createSchema = z.object({
   password: z.string().max(500).nullable().optional(),
 });
 const updateSchema = createSchema.partial();
+
+// 地址里带账号密码单独提示，其余用笼统的说法
+function urlErrorMessage(error: z.ZodError, fallback: string): string {
+  return error.issues.some(i => i.message === CREDS_IN_URL) ? CREDS_IN_URL : fallback;
+}
 
 // 不用 instanceof Error：jest 下 better-sqlite3 的 SqliteError 可能继承自别的测试文件的 Error，instanceof 会失败
 export function isNameConflict(err: unknown): boolean {
@@ -37,7 +46,7 @@ router.get('/', (_req: Request, res: Response) => {
 
 router.post('/', (req: Request, res: Response) => {
   const parsed = createSchema.safeParse(req.body);
-  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '书源名称或地址不合法'); return; }
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', urlErrorMessage(parsed.error, '书源名称或地址不合法')); return; }
   try {
     successResponse(res, createSource(getDb(), parsed.data), '书源已添加', 201);
   } catch (err) {
@@ -48,12 +57,13 @@ router.post('/', (req: Request, res: Response) => {
 
 router.put('/:id', (req: Request, res: Response) => {
   const parsed = updateSchema.safeParse(req.body);
-  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '书源名称或地址不合法'); return; }
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', urlErrorMessage(parsed.error, '书源名称或地址不合法')); return; }
   try {
     const view = updateSource(getDb(), String(req.params.id), parsed.data);
     if (!view) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
     successResponse(res, view, '书源已更新');
   } catch (err) {
+    if (err instanceof PasswordRequiredError) { errorResponse(res, 422, 'VALIDATION_ERROR', err.message); return; }
     if (isNameConflict(err)) { errorResponse(res, 409, 'BUSINESS_CONFLICT', '书源名称已存在'); return; }
     throw err;
   }
@@ -179,7 +189,8 @@ async function sendTestResult(res: Response, source: OpdsSource): Promise<void> 
   }
 }
 
-// 不保存，直接测试编辑弹窗里填的配置。带 id 且 password 为空串 / 缺省 = 用该书源已保存的密码（同 PUT 的「不改」）；null = 不用密码
+// 不保存，直接测试编辑弹窗里填的配置。带 id 且 password 为空串 / 缺省 = 用该书源已保存的密码（同 PUT 的「不改」），
+// 但地址换到别的主机时不用旧密码（不把密码发给新主机）；null = 不用密码
 const inlineTestSchema = z.object({
   id: z.string().max(100).optional(),
   url: httpUrl,
@@ -189,14 +200,15 @@ const inlineTestSchema = z.object({
 
 router.post('/test', safe(async (req: Request, res: Response) => {
   const parsed = inlineTestSchema.safeParse(req.body);
-  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '书源地址不合法'); return; }
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', urlErrorMessage(parsed.error, '书源地址不合法')); return; }
   const { id, url, username, password } = parsed.data;
   let stored: OpdsSource | undefined;
   if (id) {
     stored = getSource(getDb(), id);
     if (!stored) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
   }
-  const usePassword = password === null ? null : (password || stored?.password || null);
+  const storedPassword = stored && sameOrigin(url, stored.url) ? stored.password : null;
+  const usePassword = password === null ? null : (password || storedPassword || null);
   await sendTestResult(res, { id: id ?? '', name: stored?.name ?? '', url, username: username || null, password: usePassword });
 }));
 
@@ -208,19 +220,37 @@ router.post('/:id/test', safe(async (req: Request, res: Response) => {
 
 // ---- 导入到书库（后台任务） ----
 
+// 书源给的简介可能很长：超长截断，不因此拒绝整批
+const SUMMARY_MAX = 20000;
+const URL_MAX = 8192;
 const importItemSchema = z.object({
   title: z.string().max(500),
   authors: z.array(z.string().max(200)).max(50),
-  summary: z.string().max(20000).optional(),
+  summary: z.string().transform(s => s.slice(0, SUMMARY_MAX)).optional(),
   categories: z.array(z.string().max(200)).max(50),
-  cover: z.string().max(2000).optional(),
-  download: z.object({ href: z.string().min(1).max(2000), format: z.enum(['epub', 'txt', 'pdf', 'umd']) }),
+  cover: z.string().max(URL_MAX).optional(),
+  download: z.object({ href: z.string().min(1).max(URL_MAX), format: z.enum(['epub', 'txt', 'pdf', 'umd']) }),
 });
 const importSchema = z.object({ items: z.array(importItemSchema).min(1).max(200) });
 
+const IMPORT_FIELD_NAMES: Record<string, string> = {
+  title: '书名', authors: '作者', summary: '简介', categories: '分类', cover: '封面地址', download: '下载地址',
+};
+
+// 说清楚是哪本书的哪一项不合法
+function importErrorMessage(error: z.ZodError, body: unknown): string {
+  const issue = error.issues[0];
+  const [top, index, field] = issue?.path ?? [];
+  if (top !== 'items' || typeof index !== 'number') return '一次只能导入 1–200 本';
+  const items = (body as { items?: Array<{ title?: unknown }> }).items;
+  const title = typeof items?.[index]?.title === 'string' ? `《${items[index].title}》` : '';
+  const name = typeof field === 'string' ? IMPORT_FIELD_NAMES[field] : undefined;
+  return `第 ${index + 1} 本${title}的${name ?? '信息'}不合法`;
+}
+
 router.post('/:id/import', (req: Request, res: Response) => {
   const parsed = importSchema.safeParse(req.body);
-  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '要导入的书不合法（一次 1–200 本）'); return; }
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', importErrorMessage(parsed.error, req.body)); return; }
   const db = getDb();
   const source = getSource(db, String(req.params.id));
   if (!source) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书源不存在'); return; }
