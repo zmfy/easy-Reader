@@ -5,7 +5,7 @@ import { readTxtLines } from '../../../src/services/txt-organize/lines';
 import { Candidate } from '../../../src/services/txt-organize/candidates';
 import { Label } from '../../../src/services/txt-organize/judge';
 import {
-  buildStructure, chineseNumeral, displayTitle, formatVolumeTitle, isStrictStrayNumber, verifyVerbatim, OrgStructure,
+  buildStructure, chineseNumeral, displayTitle, fixHeadingPairs, formatVolumeTitle, isStrictStrayNumber, verifyVerbatim, OrgStructure,
 } from '../../../src/services/txt-organize/structure';
 import type { PlanGroup } from '../../../src/services/txt-organize/volume-plan';
 
@@ -96,7 +96,7 @@ describe('displayTitle', () => {
   });
 
   it('放在该卷下的章去掉卷名前缀', () => {
-    expect(displayTitle('第五卷名震一方第六百四十八章至木灵婴', { volumePrefix: '第五卷名震一方' })).toBe('第六百四十八章至木灵婴');
+    expect(displayTitle('第五卷名震一方第六百四十八章至木灵婴', { volumePrefix: '第五卷名震一方' })).toBe('第六百四十八章 至木灵婴');
   });
 
   it('放在该部下的卷去掉部名前缀', () => {
@@ -104,7 +104,19 @@ describe('displayTitle', () => {
   });
 
   it('去掉行尾附言', () => {
-    expect(displayTitle('  第0118章 医术高人【求月票！！】 ', {})).toBe('第0118章 医术高人');
+    expect(displayTitle('  第0118章 医术高人【求月票！！】 ', {})).toBe('第118章 医术高人');
+  });
+
+  it('章节标题统一为「第N章 章名」：去掉阿拉伯章号的前导零、全角数字转半角，章号与章名之间一个空格', () => {
+    expect(displayTitle('第0018章吃呀吃的就习惯了', {})).toBe('第18章 吃呀吃的就习惯了');
+    expect(displayTitle('第18章 吃呀吃的就习惯了', {})).toBe('第18章 吃呀吃的就习惯了');
+    expect(displayTitle('第 0109 章   再练就炸死了', {})).toBe('第109章 再练就炸死了');
+    expect(displayTitle('第十二章青牛镇', {})).toBe('第十二章 青牛镇');
+    expect(displayTitle('第０１２节 夜', {})).toBe('第12节 夜');
+    expect(displayTitle('第0005章', {})).toBe('第5章');
+    expect(displayTitle('第0章 序', {})).toBe('第0章 序');
+    // 卷、部标题不在此列
+    expect(displayTitle('第一卷神奇的任务', {})).toBe('第一卷神奇的任务');
   });
 
   it('编号和正文里的「第N…」原样保留', () => {
@@ -284,6 +296,59 @@ describe('duplicate 兜底', () => {
   });
 });
 
+describe('相邻的重复章节标题（同一章号，中间没有正文）', () => {
+  /** 《校花的贴身高手》式：网站目录格式的标题紧跟原书格式的标题，正文在第二行之后 */
+  const text = '第18章 吃呀吃的就习惯了\n第0018章吃呀吃的就习惯了\n做完这些之后，林逸就开始调制高汤。\n'
+    + '第6章 这土包子是谁？\n第0006章挡箭牌【有推荐票的，请不吝投几张，谢谢！】\n停车场里面，豪车倒是不少。\n';
+
+  it('章名带逗号、后一行带附言（含句号）的也算重复标题', async () => {
+    const { candidates, labels } = await prepare(
+      '第29章 该来的，来了\n第0029章该来的，来了\n正文甲。\n'
+      + '第39章 你是走后门的吧？\n第39章你是走后门的吧？求推荐。求收藏！\n正文乙。\n'
+      + '第40章 他说你就信？\n第0040章计上心头求推荐，求收藏\n正文丙。\n',
+      { 0: chap(), 1: chap(), 3: chap(), 4: chap(), 6: chap(), 7: chap() },
+    );
+    expect(fixHeadingPairs(candidates, labels)).toBe(3);
+  });
+
+  it('正文句子以「第N章」开头时不算重复标题', async () => {
+    const { candidates, labels } = await prepare('第二章 青牛镇\n第二章的时候他走进了镇子，看见很多人。\n镇上很安静。\n', { 0: chap(), 1: chap() });
+    expect(fixHeadingPairs(candidates, labels)).toBe(0);
+  });
+
+  it('AI 判法不一致（两行都判 chapter / 前一行判 noise）→ 统一为前一行 chapter、后一行 duplicate', async () => {
+    const { candidates, labels } = await prepare(text, {
+      0: chap(), 1: chap(), 3: { type: 'noise', noiseKind: 'text' }, 4: chap(),
+    });
+    expect(fixHeadingPairs(candidates, labels)).toBe(2);
+    expect(labels.map(l => l.type)).toEqual(['chapter', 'duplicate', 'chapter', 'duplicate']);
+  });
+
+  it('已是 chapter + duplicate 的不重复计数；中间有正文、章号不同、涉及卷 / 部的不动', async () => {
+    const a = await prepare(text, { 0: chap(), 1: { type: 'duplicate' }, 3: chap(), 4: { type: 'duplicate' } });
+    expect(fixHeadingPairs(a.candidates, a.labels)).toBe(0);
+    const b = await prepare('第9020章\n很长的一段正文，真的是另外一章的内容，不是重复标题之间的分隔线。\n第9020章\n又是一章。\n', { 0: chap(), 2: chap() });
+    expect(fixHeadingPairs(b.candidates, b.labels)).toBe(0);
+    expect(b.labels.map(l => l.type)).toEqual(['chapter', 'chapter']);
+    const c = await prepare('第5章 甲\n第6章 乙\n正文\n', { 0: chap(), 1: chap() });
+    expect(fixHeadingPairs(c.candidates, c.labels)).toBe(0);
+    const d = await prepare('第一卷 起\n第0001卷起\n正文\n', { 0: { type: 'volume' }, 1: chap() });
+    expect(fixHeadingPairs(d.candidates, d.labels)).toBe(0);
+  });
+
+  it('章名不同的重复标题也去掉（不当正文保留），目录用前一行，正文逐字校验通过', async () => {
+    const { f, candidates, labels, fileSize } = await prepare(text, { 0: chap(), 1: chap(), 3: chap(), 4: chap() });
+    fixHeadingPairs(candidates, labels);
+    const structure = buildStructure(candidates, labels, fileSize);
+    expect(structure.sections.map(x => x.title)).toEqual(['第18章 吃呀吃的就习惯了', '第6章 这土包子是谁？']);
+    expect([...structure.dropLines].sort()).toEqual([0, 1, 3, 4]);
+    expect(structure.notes).toEqual([]);
+    const chapters = await render(f, structure);
+    expect(chapters).toEqual(['做完这些之后，林逸就开始调制高汤。', '停车场里面，豪车倒是不少。']);
+    expect(await verifyVerbatim(f, structure, iter(chapters))).toEqual({ ok: true });
+  });
+});
+
 describe('verifyVerbatim', () => {
   it('verifyVerbatim：正文少一个字 → ok=false 并给出位置；完全一致 → ok=true', async () => {
     const text = '第一章 开端\r\n　　他走进了青牛镇。  \r\n\r\n天色已晚。\r\n第二章 镇上\r\n很安静。\r\n';
@@ -337,7 +402,7 @@ describe('按标题前缀推断分部 / 分卷', () => {
     expect(structure.sections.map(s => [s.level, s.title, s.groupOnly])).toEqual([
       [0, '第六百四十七章 旧章', false],
       [0, '第五卷 名震一方', true],
-      [1, '第六百四十八章至木灵婴', false],
+      [1, '第六百四十八章 至木灵婴', false],
       [1, '第六百四十九章 无前缀', false],
       [1, '第六百五十章 又带前缀', false],
       [0, '第六卷 通天灵宝', true],
@@ -431,7 +496,7 @@ describe('按标题前缀推断分部 / 分卷', () => {
     const { f, structure } = await prepare(text, { 0: { type: 'volume' } });
     expect(structure.sections.map(s => [s.level, s.title, s.groupOnly])).toEqual([
       [0, '第六卷 通天灵宝', true],
-      [1, '第九百八十四章银瞳幻术', false],
+      [1, '第九百八十四章 银瞳幻术', false],
     ]);
     expect(await verifyVerbatim(f, structure, iter(await render(f, structure)))).toEqual({ ok: true });
   });
@@ -439,7 +504,7 @@ describe('按标题前缀推断分部 / 分卷', () => {
   it('前缀允许空白和全角数字', async () => {
     const { structure } = await prepare('第 ２ 部 第３卷 风起 第１章 甲\n正文\n', { 0: chap() });
     expect(structure.sections.map(s => [s.level, s.title])).toEqual([
-      [0, '第 ２ 部'], [1, '第三卷 风起'], [2, '第１章 甲'],
+      [0, '第 ２ 部'], [1, '第三卷 风起'], [2, '第1章 甲'],
     ]);
   });
 });

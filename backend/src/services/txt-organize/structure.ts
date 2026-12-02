@@ -63,6 +63,55 @@ export function isDuplicateOf(dupText: string, headingText: string): boolean {
   return namesMatch(d.name, h.name);
 }
 
+/** 以「第N章 / 节 / 回 / 集」开头的行（去掉行尾附言后） */
+const HEADING_START_RE = /^第\s*[零〇一二两三四五六七八九十百千万\d０-９]+\s*[章节回集]/;
+/** 句号 / 分号：标题里一般没有，正文句子才有（排除「第二章的时候他走进了镇子，看见很多人。」这类正文） */
+const SENTENCE_PUNCT_RE = /[。；;]/;
+
+/** 相邻重复标题：前一行到后一行之间的正文不超过这么多字（如一行分隔线）才算「中间没有正文」 */
+const PAIR_MAX_BODY_CHARS = 20;
+const PAIR_TYPES = new Set(['chapter', 'duplicate', 'noise']);
+
+/**
+ * 相邻两行是同一章的两个标题：都是「第N章」且章号相同（0018 与 18、５ 与 五 相同），前一行后面几乎没有正文。
+ * 章名可以不同（如网站目录名「第6章 这土包子是谁？」与原书名「第0006章挡箭牌」）
+ */
+export function isEmptyHeadingPair(first: Candidate, second: Candidate): boolean {
+  if (first.bodyChars > PAIR_MAX_BODY_CHARS) return false;
+  const s1 = stripTitlePromo(first.text.trim());
+  const s2 = stripTitlePromo(second.text.trim());
+  if (!HEADING_START_RE.test(s1) || !HEADING_START_RE.test(s2) || SENTENCE_PUNCT_RE.test(s1)) return false;
+  const a = headingParts(first.text);
+  const b = headingParts(second.text);
+  if (a.unit !== 'chapter' || b.unit !== 'chapter' || Number.isNaN(a.num) || a.num !== b.num) return false;
+  // 章名不同（网站目录名 vs 原书名）时，后一行不能像正文句子
+  return namesMatch(a.name, b.name) || !SENTENCE_PUNCT_RE.test(s2);
+}
+
+/**
+ * 把相邻的重复章节标题统一为「前一行 chapter、后一行 duplicate」（AI 对这类成对标题判法常不一致：
+ * 两行都判 chapter 会多出空章，前一行判 noise 会把它留在上一章末尾）。至少一行被判为 chapter、
+ * 两行都不是部 / 卷时才改。labels 与 candidates 下标对齐，原地修改；返回改动的对数
+ */
+export function fixHeadingPairs(candidates: Candidate[], labels: Label[]): number {
+  let fixed = 0;
+  for (let i = 0; i + 1 < candidates.length; i++) {
+    const a = labels[i];
+    const b = labels[i + 1];
+    if (!PAIR_TYPES.has(a.type) || !PAIR_TYPES.has(b.type)) continue;
+    if (a.type !== 'chapter' && b.type !== 'chapter') continue;
+    if (!isEmptyHeadingPair(candidates[i], candidates[i + 1])) continue;
+    if (!(a.type === 'chapter' && b.type === 'duplicate')) {
+      const volumeTitle = a.volumeTitle ?? b.volumeTitle;
+      labels[i] = { id: a.id, type: 'chapter', ...(volumeTitle ? { volumeTitle } : {}) };
+      labels[i + 1] = { id: b.id, type: 'duplicate' };
+      fixed++;
+    }
+    i++;
+  }
+  return fixed;
+}
+
 export const NUM_CHARS = '[零〇一二两三四五六七八九十百千万\\d０-９]+';
 /** 行首「第X部」（「第一部分」不算） */
 const PART_PREFIX_RE = new RegExp(`^第\\s*(${NUM_CHARS})\\s*部(?!分)`);
@@ -81,13 +130,26 @@ const BOOK_NAME_PREFIX_RE = new RegExp(`^《[^》]*》\\s*(?=第\\s*${NUM_CHARS}
 /** 「第Y卷」开头（用来从卷前缀里取出卷名） */
 const VOLUME_NUM_RE = new RegExp(`^第\\s*${NUM_CHARS}\\s*卷`);
 
+/** 行首「第N章 / 节 / 回 / 集」及其前后空白 */
+const CHAPTER_HEAD_RE = new RegExp(`^第\\s*(${NUM_CHARS})\\s*([章节回集])\\s*`);
+
+/** 章节标题统一为「第N章 章名」：阿拉伯章号去前导零、全角转半角，章号与章名之间一个空格；中文章号不变 */
+function normalizeChapterHead(s: string): string {
+  const m = s.match(CHAPTER_HEAD_RE);
+  if (!m) return s;
+  const digits = m[1].replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+  const num = /^\d+$/.test(digits) ? String(Number(digits)) : m[1];
+  const rest = s.slice(m[0].length);
+  return `第${num}${m[2]}${rest ? ` ${rest}` : ''}`;
+}
+
 /** 卷名比较用：去掉标点、符号和空白 */
 const volumeNameKey = (s: string) => s.replace(/[\p{P}\p{S}\s]/gu, '');
 
 /**
  * 目录里显示的标题：一律由原文按固定规则得出（AI 只判断类型，章卷编号不会被改动）。
- * 原文去掉首尾空白和行尾附言后，依次去掉行首「正文」、后面紧跟编号的《书名》、所在部的「第X部」前缀、所在卷的「第Y卷<卷名>」前缀；
- * 其余一字不动，去完为空时返回原文
+ * 原文去掉首尾空白和行尾附言后，依次去掉行首「正文」、后面紧跟编号的《书名》、所在部的「第X部」前缀、所在卷的「第Y卷<卷名>」前缀，
+ * 章节标题再统一为「第N章 章名」（normalizeChapterHead）；其余一字不动，去完为空时返回原文
  */
 export function displayTitle(originalText: string, context: { volumePrefix?: string; partPrefix?: string }): string {
   const original = originalText.trim();
@@ -95,7 +157,7 @@ export function displayTitle(originalText: string, context: { volumePrefix?: str
   for (const prefix of [context.partPrefix, context.volumePrefix]) {
     if (prefix && s.startsWith(prefix)) s = s.slice(prefix.length).trim();
   }
-  return s || original;
+  return normalizeChapterHead(s) || original;
 }
 
 const CN_DIGIT_CHARS = '零一二三四五六七八九';
@@ -403,8 +465,9 @@ export function buildStructure(
       dropLines.add(c.lineNo);
       prevHeading = c;
     } else if (l.type === 'duplicate') {
-      // AI 误判时不能悄悄删掉正文：只有与上一标题一致才去掉
-      if (prevHeading && isDuplicateOf(c.text, prevHeading.text)) dropLines.add(c.lineNo);
+      // AI 误判时不能悄悄删掉正文：只有与上一标题一致，或紧跟在上一标题后、章号相同且中间没有正文才去掉
+      const pairedWithPrev = i > 0 && candidates[i - 1] === prevHeading && isEmptyHeadingPair(prevHeading, c);
+      if (prevHeading && (pairedWithPrev || isDuplicateOf(c.text, prevHeading.text))) dropLines.add(c.lineNo);
       else notes.push(`第 ${c.lineNo + 1} 行被判为重复标题，但与上一标题不一致，已保留为正文：${c.text}`);
     } else if (l.type === 'noise' && l.noiseKind === 'stray_number' && isStrictStrayNumber(c.text)) {
       dropLines.add(c.lineNo);
