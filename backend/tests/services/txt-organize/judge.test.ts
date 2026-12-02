@@ -405,6 +405,16 @@ describe('judgeCandidates', () => {
     expect(calls).toEqual([[1, 3], [2, 3], [3, 3]]);
   });
 
+  it('判定后按规则合并相邻的重复章节标题（同一章号、中间没有正文），并写入 notes', async () => {
+    const cands = makeCands(4);
+    cands[1].text = '第18章 吃呀吃的就习惯了'; cands[1].bodyChars = 0; cands[1].bodyLines = 0;
+    cands[2].text = '第0018章吃呀吃的就习惯了';
+    jest.spyOn(aiManager, 'chat').mockImplementation(async (prompt: string) => chapterJson(idsIn(prompt)));
+    const res = await judgeCandidates(cands, book, db);
+    expect(res.labels.map(l => l.type)).toEqual(['chapter', 'chapter', 'duplicate', 'chapter']);
+    expect(res.notes.join('\n')).toContain('1 处');
+  });
+
   describe('AI 内容审核拦截（MiniMax new_sensitive）', () => {
     const blockedError = () => new Error('MiniMax API error: 422 - {"type":"error","error":{"type":"unprocessable_entity_error","message":"input new_sensitive (1026)","http_code":"422"}}');
     /** 提示词里出现「土包子」就被拦，其余正常返回 chapter */
