@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { aiManager } from '../../ai/ai-manager';
 import { extractJsonObject } from '../../ai/json-extract';
 import { Candidate } from './candidates';
+import { fixHeadingPairs } from './structure';
 
 export type LabelType = 'part' | 'volume' | 'chapter' | 'duplicate' | 'noise';
 
@@ -317,6 +318,10 @@ export async function judgeCandidates(
     }
     onBatch?.(b + 1, total);
   }
+
+  // 成对的重复章节标题按规则统一，不依赖 AI 每次判得一致
+  const pairs = fixHeadingPairs(candidates, labels);
+  if (pairs > 0) notes.push(`有 ${pairs} 处相邻的重复章节标题（同一章号、中间没有正文），已按规则保留前一行作章节标题、去掉后一行`);
 
   if (!labels.some(l => l.type === 'chapter')) throw new Error('AI 判定失败：没有识别出任何 chapter 章节');
   const firstReal = labels.find(l => l.type !== 'noise');
