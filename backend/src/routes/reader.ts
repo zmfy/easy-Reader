@@ -13,11 +13,9 @@ import { generateRecap, answerQuestion } from '../services/ai-reading-run';
 import { getTtsConfig, getSpeech, TTS_MAX_TEXT } from '../services/tts';
 import { resolveBookRealPath } from '../services/book-file';
 import { requestOrganize, getActiveOrganizeJob, getLastRejection, OrganizeRequestError, OrganizeRequestErrorCode } from '../services/txt-organize/job';
-import { rewriteEpubAssetUrls } from '../utils/epub-asset-url';
 import { htmlToBlocks } from '../utils/content-blocks';
 import { getLastReadBookId } from '../services/pwa';
-import DOMPurify from 'dompurify';
-import { JSDOM } from 'jsdom';
+import { getSafeChapterContent, bookVersion, replacedBy } from '../services/reader-content';
 
 const router = Router();
 
@@ -50,15 +48,19 @@ function damagedMessage(reason: string | null | undefined): string {
   return `文件不完整或已损坏：${reason || '无法解析'}。请重新获取文件后重新扫描`;
 }
 
+// 被 AI 整理版取代的书（旧书已标 duplicate）：409 BOOK_REPLACED，带取代者 id，供客户端切换
+function sendIfReplaced(book: Book, res: Response): boolean {
+  const id = replacedBy(book);
+  if (!id) return false;
+  errorResponse(res, 409, 'BOOK_REPLACED', '这本书已被整理版取代', { replacedBy: id });
+  return true;
+}
+
 // 状态正常的书打开失败时，用扫描时的健康检查判断原因；不是文件本身的问题（或分类不出）返回 null
 async function classifyFailure(book: Book): Promise<string | null> {
   const h = await checkBookHealth(book.file_path, book.file_format);
   return h.status === 'damaged' && !h.timedOut ? h.reason : null;
 }
-
-const window = new JSDOM('').window;
-// @ts-ignore
-const purify = DOMPurify(window);
 
 // Resolve a relative path (src) against a base file path (chapterHref)
 // GET /api/reader/:bookId/chapters
@@ -66,6 +68,7 @@ router.get('/:bookId/chapters', authMiddleware, async (req: Request, res: Respon
   const db = getDb();
   const book = findReadableBook(req.params.bookId, req, res);
   if (!book) return;
+  if (sendIfReplaced(book, res)) return;
   if (book.status === 'damaged') { errorResponse(res, 409, 'BUSINESS_CONFLICT', damagedMessage(book.damage_reason)); return; }
 
   // PDF 默认在阅读器内逐页显示；仅当管理员明确关闭（'false'）时用浏览器原生打开，
@@ -74,7 +77,7 @@ router.get('/:bookId/chapters', authMiddleware, async (req: Request, res: Respon
   if (isPdf) {
     const row = db.prepare("SELECT value FROM settings WHERE key = 'pdf_use_plugin'").get() as { value: string } | undefined;
     if (row?.value === 'false') {
-      successResponse(res, { chapters: [], format: book.file_format, pdfUsePlugin: false });
+      successResponse(res, { chapters: [], format: book.file_format, pdfUsePlugin: false, version: bookVersion(book.file_path) });
       return;
     }
   }
@@ -88,7 +91,7 @@ router.get('/:bookId/chapters', authMiddleware, async (req: Request, res: Respon
     const chapters = overrides.size > 0
       ? rawChapters.map(c => ({ ...c, title: overrides.get(c.index) ?? c.title }))
       : rawChapters;
-    const extra: Record<string, unknown> = { chapters, format: book.file_format };
+    const extra: Record<string, unknown> = { chapters, format: book.file_format, version: bookVersion(book.file_path) };
     if (isPdf) extra.pdfUsePlugin = true;
     successResponse(res, extra);
   } catch (err) {
@@ -178,15 +181,7 @@ router.get('/:bookId/chapter/:index', authMiddleware, async (req: Request, res: 
   if (book.status === 'damaged') { errorResponse(res, 409, 'BUSINESS_CONFLICT', damagedMessage(book.damage_reason)); return; }
 
   try {
-    const plugin = await getReaderPlugin(book);
-    const rawContent = await plugin.getChapterContent(index);
-    let processedContent = rawContent;
-    if (book.file_format.toLowerCase() === 'epub') {
-      const chapters = await plugin.getChapters();
-      const chapterHref = chapters[index]?.href || '';
-      processedContent = rewriteEpubAssetUrls(rawContent, book.id, chapterHref);
-    }
-    const safeContent = purify.sanitize(processedContent);
+    const safeContent = await getSafeChapterContent(book, index);
     if (format === 'blocks') {
       successResponse(res, { index, format, blocks: htmlToBlocks(safeContent) });
       return;
@@ -195,6 +190,39 @@ router.get('/:bookId/chapter/:index', authMiddleware, async (req: Request, res: 
   } catch (err) {
     // 底层异常可能含服务器路径（且 asset 路由无需登录），只记日志、不回显给客户端
     console.error(`[reader:chapter] book=${req.params.bookId}`, err);
+    const reason = await classifyFailure(book);
+    if (reason) { errorResponse(res, 409, 'BUSINESS_CONFLICT', damagedMessage(reason)); return; }
+    errorResponse(res, 500, 'INTERNAL_ERROR', '无法读取章节内容');
+  }
+});
+
+// GET /api/reader/:bookId/offline?from=<int>&count=<1..100>
+// 分批取整本章节正文（内容与单章接口一致），供客户端下载到本机离线阅读；PDF 不支持
+const offlineQuerySchema = z.object({
+  from: z.coerce.number().int().min(0).default(0),
+  count: z.coerce.number().int().min(1).max(100).default(100),
+});
+router.get('/:bookId/offline', authMiddleware, async (req: Request, res: Response) => {
+  const parsed = offlineQuerySchema.safeParse(req.query);
+  if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', 'from 须为不小于 0 的整数，count 须为 1 到 100 的整数'); return; }
+  const { from, count } = parsed.data;
+  const book = findReadableBook(req.params.bookId, req, res);
+  if (!book) return;
+  if (sendIfReplaced(book, res)) return;
+  if (book.status === 'damaged') { errorResponse(res, 409, 'BUSINESS_CONFLICT', damagedMessage(book.damage_reason)); return; }
+  if (book.file_format.toLowerCase() === 'pdf') { errorResponse(res, 409, 'BUSINESS_CONFLICT', 'PDF 暂不支持离线阅读'); return; }
+
+  try {
+    const version = bookVersion(book.file_path);
+    const plugin = await getReaderPlugin(book);
+    const total = (await plugin.getChapters()).length;
+    const chapters: Array<{ index: number; content: string }> = [];
+    for (let i = from; i < Math.min(total, from + count); i++) {
+      chapters.push({ index: i, content: await getSafeChapterContent(book, i) });
+    }
+    successResponse(res, { version, total, chapters });
+  } catch (err) {
+    console.error(`[reader:offline] book=${req.params.bookId}`, err);
     const reason = await classifyFailure(book);
     if (reason) { errorResponse(res, 409, 'BUSINESS_CONFLICT', damagedMessage(reason)); return; }
     errorResponse(res, 500, 'INTERNAL_ERROR', '无法读取章节内容');

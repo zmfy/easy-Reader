@@ -37,11 +37,12 @@ export function paginatedResponse<T>(
   res.status(200).json(response);
 }
 
-export function errorResponse(res: Response, statusCode: number, code: string, message: string): void {
+export function errorResponse(res: Response, statusCode: number, code: string, message: string, data?: unknown): void {
   const response: ApiResponse = {
     success: false,
     code,
     message,
+    ...(data !== undefined ? { data } : {}),
     meta: {
       requestId: uuidv4(),
       timestamp: new Date().toISOString(),
