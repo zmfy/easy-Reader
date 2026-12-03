@@ -173,10 +173,10 @@ describe('collectCandidates 写法匹配并入', () => {
   const pat = { role: 'chapter' as const, regex: '^x', examples: [] };
   it('「上卷 第一回…」原本不是候选，写法匹配后加入，hint=ai_pattern、patternVol=上卷，bodyChars 正确', async () => {
     const f = write('ap1.txt', BOOK);
-    const r = await collectCandidates(f, await loaded(f), [{ pattern: pat, matches: [{ lineNo: 1, text: '上卷 第一回 灵根育孕', num: 1, vol: '上卷' }] }]);
+    const r = await collectCandidates(f, await loaded(f), [{ pattern: pat, matches: [{ lineNo: 0, text: '上卷 第一回 灵根育孕', num: 1, vol: '上卷' }] }]);
     expect(r.addedByPattern).toBe(1);
     expect(r.candidates.map(c => c.id)).toEqual([0, 1]);
-    expect(r.candidates[0]).toMatchObject({ lineNo: 1, ruleHint: 'ai_pattern', patternVol: '上卷', patternRole: 'chapter', bodyChars: 100 });
+    expect(r.candidates[0]).toMatchObject({ lineNo: 0, ruleHint: 'ai_pattern', patternVol: '上卷', patternRole: 'chapter', bodyChars: 100 });
     expect(r.candidates[1].ruleHint).toBe('none');
   });
   it('已是候选且规则 hint=heading 的行保留 heading；hint=none 的改为 ai_pattern', async () => {
