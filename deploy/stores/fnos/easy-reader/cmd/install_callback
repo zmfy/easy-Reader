@@ -1,8 +1,3 @@
 #!/bin/bash
-. "$(dirname "$0")/common"
-
-BOOKS_DIR="$(resolve_books_dir)"
-mkdir -p "${TRIM_PKGVAR}/data" "${BOOKS_DIR}" 2>/dev/null || true
-echo "BOOKS_DIR=${BOOKS_DIR}" > "${ENV_FILE}"
-log "书库目录：${BOOKS_DIR}"
+# 书库目录由 compose 直接读向导变量 / 数据共享路径决定（应用中心自己解析 compose，不读 .env），这里不用做什么
 exit 0
