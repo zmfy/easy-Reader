@@ -261,10 +261,11 @@ describe('useReader 超时与恢复联网', () => {
     vi.mocked(prefetchAfter).mockReset()
     api.getChapters.mockResolvedValue(ok({ chapters: chapterList, format: 'txt', version: 'v2' }))
     window.dispatchEvent(new Event('online'))
-    await new Promise(res => setTimeout(res, 20))
-    expect(r.isOfflineMode.value).toBe(false)
-    expect(prefetchAfter).toHaveBeenCalledWith('b1', 3, 10, expect.any(Function))
-    expect((await getBook('b1'))?.fullStatus).toBe('outdated')  // 离线期间书被替换 → 作废
+    await vi.waitFor(async () => {
+      expect(r.isOfflineMode.value).toBe(false)
+      expect(prefetchAfter).toHaveBeenCalledWith('b1', 3, 10, expect.any(Function))
+      expect((await getBook('b1'))?.fullStatus).toBe('outdated')  // 离线期间书被替换 → 作废
+    }, { timeout: 2000 })
     r.dispose()
   })
 
