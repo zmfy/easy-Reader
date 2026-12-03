@@ -789,9 +789,37 @@ watch(() => route.params.bookId, () => { fetchBook() })
 
 .edit-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
   flex-wrap: wrap;
+}
+
+/* 间距统一由 gap 控制：Element Plus 的 .el-button + .el-button 左外边距会让间隔忽大忽小 */
+.edit-actions :deep(.el-button) {
+  margin-left: 0;
+}
+
+/* 手机上按钮等分一行，不换成两行；半宽放不下「图标 + 四个字」，只留文字 */
+@media (max-width: 640px) {
+  .edit-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .edit-actions > span,
+  .edit-actions :deep(.el-button) {
+    width: 100%;
+  }
+
+  .edit-actions :deep(.el-button) {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .edit-actions :deep(.el-button > span > svg) {
+    display: none;
+  }
 }
 
 .info-tags {

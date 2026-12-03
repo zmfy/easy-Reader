@@ -66,4 +66,21 @@ function goBack() {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* 间距统一由 gap 控制：Element Plus 的 .el-button + .el-button 左外边距会让间隔不均 */
+.page-header-actions :deep(.el-button) {
+  margin-left: 0;
+}
+
+/* 手机上多个按钮放不进标题行时会被挤到第二行、偏右悬空：直接独占一行、铺满宽度 */
+@media (max-width: 640px) {
+  .page-header-actions:has(> .el-button + .el-button) {
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .page-header-actions:has(> .el-button + .el-button) > :deep(.el-button) {
+    flex: 1 1 auto;
+  }
+}
 </style>

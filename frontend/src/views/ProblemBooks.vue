@@ -22,7 +22,7 @@
       </div>
 
       <div class="section-card section-card--flush">
-      <el-table v-loading="loading" :data="books" empty-text="没有问题书籍">
+      <el-table v-loading="loading" class="problem-table" :data="books" empty-text="没有问题书籍">
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="row.status === 'garbled' || row.status === 'damaged' ? 'danger' : 'warning'" size="small">
@@ -230,4 +230,9 @@ onMounted(async () => {
 .title-link { padding: 0; font-weight: 500; }
 .orphan-hint { font-size: 12px; color: var(--text-2); margin-left: 6px; }
 .damage-reason { font-size: 12px; color: var(--danger); }
+/* 手机上固定在右侧的「操作」列（240px）会挤掉书名等列，只剩「状态」可见：取消固定，跟着横向滚动 */
+@media (max-width: 640px) {
+  .problem-table :deep(.el-table-fixed-column--right) { position: static !important; }
+  .problem-table :deep(.el-table-fixed-column--right::before) { display: none; }
+}
 </style>
