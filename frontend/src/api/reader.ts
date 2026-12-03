@@ -18,17 +18,17 @@ export const readerApi = {
   getProgress: (bookId: string) =>
     http.get<ApiResponse<ReadingProgress>>(`/reader/${bookId}/progress`),
 
-  saveProgress: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor?: ReadingAnchor) =>
-    http.post<ApiResponse<ReadingProgress>>(`/reader/${bookId}/progress`, { chapterIndex, chapterTitle, scrollTop, ...anchor }),
+  saveProgress: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor: ReadingAnchor | undefined, readAt: string) =>
+    http.post<ApiResponse<ReadingProgress>>(`/reader/${bookId}/progress`, { chapterIndex, chapterTitle, scrollTop, ...anchor, readAt }),
 
   // 页面切到后台/关闭时使用：keepalive 保证页面卸载后请求仍会发出（axios 请求可能被中断）
-  saveProgressOnHide: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor: ReadingAnchor) => {
+  saveProgressOnHide: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor: ReadingAnchor, readAt: string) => {
     const token = localStorage.getItem('accessToken')
     return fetch(`/api/reader/${bookId}/progress`, {
       method: 'POST',
       keepalive: true,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ chapterIndex, chapterTitle, scrollTop, ...anchor }),
+      body: JSON.stringify({ chapterIndex, chapterTitle, scrollTop, ...anchor, readAt }),
     }).catch(() => undefined)
   },
 

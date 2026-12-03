@@ -106,6 +106,8 @@ export interface ReadingProgress {
   paragraphIndex?: number
   paragraphOffset?: number
   updated_at?: string
+  /** 服务器记录更新于这次进度之后，本次进度未被采用（离线补传） */
+  stale?: boolean
   /** 上次阅读时间（SQLite UTC 字符串），用于判断是否提示「前情提要」 */
   updatedAt?: string | null
 }

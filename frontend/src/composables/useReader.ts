@@ -73,12 +73,12 @@ export function useReader(bookId: string) {
 
   async function saveProgress(scrollTop: number, anchor: ReadingAnchor = { paragraphIndex: 0, paragraphOffset: 0 }) {
     const title = currentChapter.value?.title || ''
-    await readerApi.saveProgress(bookId, currentChapterIndex.value, title, scrollTop, anchor)
+    await readerApi.saveProgress(bookId, currentChapterIndex.value, title, scrollTop, anchor, new Date().toISOString())
   }
 
   function saveProgressOnHide(scrollTop: number, anchor: ReadingAnchor) {
     const title = currentChapter.value?.title || ''
-    readerApi.saveProgressOnHide(bookId, currentChapterIndex.value, title, scrollTop, anchor)
+    readerApi.saveProgressOnHide(bookId, currentChapterIndex.value, title, scrollTop, anchor, new Date().toISOString())
   }
 
   async function loadBookmarks() {
@@ -106,14 +106,14 @@ export function useReader(bookId: string) {
   async function prevChapter() {
     if (currentChapterIndex.value > 0) {
       if (!await loadChapter(currentChapterIndex.value - 1)) return
-      await readerApi.saveProgress(bookId, currentChapterIndex.value, currentChapter.value?.title || '', 0)
+      await readerApi.saveProgress(bookId, currentChapterIndex.value, currentChapter.value?.title || '', 0, undefined, new Date().toISOString())
     }
   }
 
   async function nextChapter() {
     if (currentChapterIndex.value < chapters.value.length - 1) {
       if (!await loadChapter(currentChapterIndex.value + 1)) return
-      await readerApi.saveProgress(bookId, currentChapterIndex.value, currentChapter.value?.title || '', 0)
+      await readerApi.saveProgress(bookId, currentChapterIndex.value, currentChapter.value?.title || '', 0, undefined, new Date().toISOString())
     }
   }
 

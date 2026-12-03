@@ -8,6 +8,7 @@ import './assets/styles/main.css'
 import { applySiteTheme } from './utils/theme'
 import { setupElementPlus } from './utils/element-plus'
 import { initPwaInstall } from './composables/usePwaInstall'
+import { initOutboxSync } from './offline/outbox'
 
 // 「安装到桌面」：浏览器在加载早期派发安装提示事件，须在挂载前开始监听
 initPwaInstall()
@@ -23,3 +24,6 @@ app.use(pinia)
 app.use(router)
 
 app.mount('#app')
+
+// 离线时存在本机的阅读进度，联网后补传
+initOutboxSync()
