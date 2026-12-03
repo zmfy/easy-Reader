@@ -1,0 +1,20 @@
+#!/bin/bash
+# 各生命周期脚本共用（被 source，不单独执行）
+ENV_FILE="${TRIM_APPDEST}/docker/.env"
+ENV_BACKUP="${TRIM_PKGVAR}/.env.bak"
+
+log() {
+    [ -n "${TRIM_TEMP_LOGFILE}" ] && echo "$(date '+%F %T') [easy-reader] $*" >> "${TRIM_TEMP_LOGFILE}"
+    return 0
+}
+
+# 书库目录：向导填写的路径 > 数据共享目录（应用文件/EasyReader）> 应用数据目录下的 books
+resolve_books_dir() {
+    if [ -n "${wizard_books_dir}" ]; then
+        echo "${wizard_books_dir}"
+    elif [ -n "${TRIM_DATA_SHARE_PATHS}" ]; then
+        echo "${TRIM_DATA_SHARE_PATHS%%:*}"
+    else
+        echo "${TRIM_PKGVAR}/books"
+    fi
+}
