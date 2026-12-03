@@ -130,6 +130,10 @@
               原文件已变化，整理版可能过时
             </p>
 
+            <p v-if="authStore.isAdmin && book?.toc_suspect" class="note note--warning mismatch-note">
+              目录可能没切好（{{ book.toc_suspect }}）。建议 AI 整理。
+            </p>
+
             <div class="info-tags">
               <router-link
                 v-if="book.category"
