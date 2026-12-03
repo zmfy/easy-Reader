@@ -25,7 +25,7 @@
       <el-table v-loading="loading" class="problem-table" :data="books" empty-text="没有问题书籍">
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.toc_suspect && row.status === 'normal'" type="warning" size="small">目录</el-tag>
+            <el-tag v-if="isTocRow(row)" type="warning" size="small">目录</el-tag>
             <el-tag v-else :type="row.status === 'garbled' || row.status === 'damaged' ? 'danger' : 'warning'" size="small">
               {{ row.status === 'garbled' ? '乱码' : row.status === 'damaged' ? '损坏' : '重复' }}
             </el-tag>
@@ -58,7 +58,7 @@
             <div v-if="row.status === 'damaged' && row.damage_reason" class="damage-reason">
               {{ row.damage_reason }}
             </div>
-            <div v-if="row.toc_suspect" class="toc-suspect-reason">
+            <div v-if="isTocRow(row)" class="toc-suspect-reason">
               {{ row.toc_suspect }}
             </div>
           </template>
@@ -75,7 +75,7 @@
         </el-table-column>
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.toc_suspect" size="small" type="primary" @click="openDetail(row)">去整理</el-button>
+            <el-button v-if="isTocRow(row)" size="small" type="primary" @click="openDetail(row)">去整理</el-button>
             <el-button size="small" @click="onRemoveDbOnly(row)">仅删书库记录</el-button>
             <el-button size="small" type="danger" @click="onDeleteWithFile(row)">彻底删除</el-button>
           </template>
@@ -112,6 +112,11 @@ const router = useRouter()
 
 function openCanonical(book: Book): void {
   if (book.duplicate_of) router.push(`/book/${book.duplicate_of}`)
+}
+
+// 目录可疑行：状态不是 乱码/损坏/重复（正常、NULL、encoding_fixed 等）且带 toc_suspect
+function isTocRow(book: Book): boolean {
+  return !!book.toc_suspect && !['garbled', 'damaged', 'duplicate'].includes(book.status as string)
 }
 
 function openDetail(book: Book): void {

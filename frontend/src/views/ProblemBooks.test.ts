@@ -37,4 +37,31 @@ describe('ProblemBooks', () => {
     expect(rows[1].text()).not.toContain('去整理')
     expect(rows[1].text()).toContain('损坏')
   })
+
+  it('status 为 null / encoding_fixed 的 toc 行也显示「目录」', async () => {
+    list.mockResolvedValue(pageOf([
+      { ...base, id: 'b1', title: 'A', status: null, toc_suspect: '原因甲' },
+      { ...base, id: 'b2', title: 'B', status: 'encoding_fixed', toc_suspect: '原因乙' },
+    ]))
+    const w = mount(ProblemBooks)
+    await flushPromises()
+    const rows = w.findAll('tr.el-table__row')
+    for (const r of rows) {
+      expect(r.text()).toContain('目录')
+      expect(r.text()).not.toContain('重复')
+      expect(r.text()).toContain('去整理')
+    }
+  })
+
+  it('损坏行即使带 toc_suspect 也保持原样', async () => {
+    list.mockResolvedValue(pageOf([
+      { ...base, id: 'b1', title: 'C', status: 'damaged', damage_reason: '读不出', toc_suspect: '不该显示' },
+    ]))
+    const w = mount(ProblemBooks)
+    await flushPromises()
+    const row = w.find('tr.el-table__row')
+    expect(row.text()).toContain('损坏')
+    expect(row.text()).not.toContain('不该显示')
+    expect(row.text()).not.toContain('去整理')
+  })
 })
