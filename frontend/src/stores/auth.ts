@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { authApi } from '@/api/auth'
 import { isAuthRejection } from '@/api/http'
 import type { User } from '@/types'
+import { isNetworkFailure } from '@/utils/network-status'
 import { flushOutbox } from '@/offline/outbox'
 import { currentUserId, deleteUserDb } from '@/offline/db'
 
@@ -22,6 +23,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   // 用默认密码登录时暂存刚输入的密码（只在内存里），改密码页据此免填「当前密码」；改完或退出即清除
   const pendingCurrentPassword = ref<string | null>(null)
+
+  // 最近一次 tryRefresh 失败是因为连不上服务器（不是令牌被拒）：路由守卫据此放行可离线的页面
+  const lastRefreshNetworkFailure = ref(false)
 
   const isLoggedIn = computed(() => !!accessToken.value)
   const isAdmin = computed(() => user.value?.role === 'admin')
@@ -64,6 +68,7 @@ export const useAuthStore = defineStore('auth', () => {
     pendingCurrentPassword.value = null
     localStorage.removeItem('accessToken')
     localStorage.removeItem('refreshToken')
+    localStorage.removeItem('cachedUser')
   }
 
   async function login(username: string, password: string) {
@@ -105,8 +110,17 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const resp = await authApi.me()
       user.value = resp.data.data!
-    } catch {
+      try { localStorage.setItem('cachedUser', JSON.stringify(user.value)) } catch { /* ignore */ }
+    } catch (err) {
       // 不在这里清 token，让 http 拦截器的 refresh 机制处理 401
+      // 断网：同一用户用上次缓存的资料，布局昵称 / isAdmin 照常
+      if (isNetworkFailure(err)) {
+        try {
+          const cached = JSON.parse(localStorage.getItem('cachedUser') || 'null') as User | null
+          const uid = currentUserId()
+          if (cached && uid && String(cached.id) === uid) user.value = cached
+        } catch { /* ignore */ }
+      }
     }
   }
 
@@ -118,10 +132,13 @@ export const useAuthStore = defineStore('auth', () => {
       const resp = await authApi.refresh(refreshToken)
       const data = resp.data.data!
       storeTokens(data)  // 刷新成功后同样重置定时器
+      lastRefreshNetworkFailure.value = false
       return true
     } catch (err) {
       // 只有令牌被服务端拒绝才清除会话；断网、5xx、429 时保留，避免被误踢回登录页
-      if (isAuthRejection(err)) clearTokens()
+      const rejected = isAuthRejection(err)
+      lastRefreshNetworkFailure.value = !rejected
+      if (rejected) clearTokens()
       return false
     }
   }
@@ -132,5 +149,5 @@ export const useAuthStore = defineStore('auth', () => {
     scheduleRefresh(existingToken)
   }
 
-  return { user, accessToken, pendingCurrentPassword, isLoggedIn, isAdmin, login, logout, changePassword, fetchMe, storeTokens, clearTokens, tryRefresh }
+  return { user, accessToken, pendingCurrentPassword, isLoggedIn, isAdmin, lastRefreshNetworkFailure, login, logout, changePassword, fetchMe, storeTokens, clearTokens, tryRefresh }
 })

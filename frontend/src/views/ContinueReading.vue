@@ -10,6 +10,8 @@ import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { IconLoader2 } from '@tabler/icons-vue'
 import { readerApi } from '@/api/reader'
+import { listBooks } from '@/offline/db'
+import { isNetworkFailure } from '@/offline/errors'
 
 const router = useRouter()
 
@@ -18,7 +20,12 @@ onMounted(async () => {
     const resp = await readerApi.lastRead()
     const bookId = resp.data.data?.bookId
     router.replace(bookId ? `/book/${bookId}` : '/shelf')
-  } catch {
+  } catch (err) {
+    // 断网：直接进本机最近读的那本的阅读器；本机没有书则去书架
+    if (isNetworkFailure(err)) {
+      const local = (await listBooks().catch(() => []))[0]
+      if (local) { router.replace(`/reader/${local.bookId}`); return }
+    }
     router.replace('/shelf')
   }
 })

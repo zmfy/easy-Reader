@@ -51,7 +51,8 @@ const dbName = (userId: string) => `easyreader-offline-${userId}`
 
 export function currentUserId(): string | null {
   try {
-    const token = localStorage.getItem('accessToken')
+    // accessToken 缺失时（只剩 refreshToken）也能从它的 payload 取 userId
+    const token = localStorage.getItem('accessToken') || localStorage.getItem('refreshToken')
     if (!token) return null
     const payload = JSON.parse(atob(token.split('.')[1]))
     return payload.userId ? String(payload.userId) : null

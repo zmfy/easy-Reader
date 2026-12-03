@@ -10,7 +10,8 @@ vi.stubGlobal('localStorage', {
 
 const refreshMock = vi.fn()
 const logoutApiMock = vi.fn()
-vi.mock('@/api/auth', () => ({ authApi: { refresh: (t: string) => refreshMock(t), logout: () => logoutApiMock() } }))
+const meMock = vi.fn()
+vi.mock('@/api/auth', () => ({ authApi: { refresh: (t: string) => refreshMock(t), logout: () => logoutApiMock(), me: () => meMock() } }))
 const flushOutboxMock = vi.fn()
 const deleteUserDbMock = vi.fn()
 const currentUserIdMock = vi.fn()
@@ -87,5 +88,49 @@ describe('auth store logout 清理本机离线数据', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('auth store fetchMe 断网使用 cachedUser', () => {
+  const me = { id: 'u7', username: 'amy', role: 'admin' }
+  beforeEach(() => {
+    store.clear()
+    meMock.mockReset()
+    currentUserIdMock.mockReset().mockReturnValue('u7')
+    setActivePinia(createPinia())
+  })
+
+  it('fetchMe 断网 → 使用 cachedUser（同一用户）', async () => {
+    meMock.mockResolvedValueOnce({ data: { data: me } })
+    await useAuthStore().fetchMe()
+    expect(JSON.parse(store.get('cachedUser')!)).toEqual(me)
+
+    setActivePinia(createPinia())
+    const auth = useAuthStore()
+    meMock.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' }))
+    await auth.fetchMe()
+    expect(auth.user).toEqual(me)
+    expect(auth.isAdmin).toBe(true)
+  })
+
+  it('fetchMe 断网但 cachedUser 属于别的用户 → 不使用；clearTokens 删除 cachedUser', async () => {
+    store.set('cachedUser', JSON.stringify({ ...me, id: 'other' }))
+    meMock.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' }))
+    const auth = useAuthStore()
+    await auth.fetchMe()
+    expect(auth.user).toBeNull()
+    auth.clearTokens()
+    expect(store.has('cachedUser')).toBe(false)
+  })
+
+  it('tryRefresh：网络失败置 lastRefreshNetworkFailure，被拒则不置', async () => {
+    store.set('refreshToken', 'r')
+    const auth = useAuthStore()
+    refreshMock.mockRejectedValueOnce(axiosError(undefined))
+    await auth.tryRefresh()
+    expect(auth.lastRefreshNetworkFailure).toBe(true)
+    refreshMock.mockRejectedValueOnce(axiosError(401))
+    await auth.tryRefresh()
+    expect(auth.lastRefreshNetworkFailure).toBe(false)
   })
 })

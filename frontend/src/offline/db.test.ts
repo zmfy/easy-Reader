@@ -42,6 +42,10 @@ describe('offline db', () => {
     expect(currentUserId()).toBeNull()
     localStorage.removeItem('accessToken')
     expect(currentUserId()).toBeNull()
+    // 只剩 refreshToken 时也能取到 userId
+    localStorage.setItem('refreshToken', jwt('R'))
+    expect(currentUserId()).toBe('R')
+    localStorage.removeItem('refreshToken')
   })
 
   it('按用户分库：A 的数据 B 看不到', async () => {
