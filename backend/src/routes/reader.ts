@@ -256,30 +256,46 @@ router.post('/:bookId/progress', authMiddleware, (req: Request, res: Response) =
     scrollTop: z.number().min(0).transform(v => Math.floor(v)),
     paragraphIndex: z.number().int().min(0).max(1_000_000).optional().default(0),
     paragraphOffset: z.number().min(0).max(1).optional().default(0),
+    readAt: z.string().datetime({ offset: true }).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) { errorResponse(res, 422, 'VALIDATION_ERROR', '参数校验失败'); return; }
 
   const db = getDb();
   // 只允许为真实存在的书写入，避免用随意的 bookId 写入无限孤儿数据（也绕过每书 10 个书签的上限）
-  if (!db.prepare('SELECT 1 FROM books WHERE id = ?').get(req.params.bookId)) {
+  const book = db.prepare('SELECT * FROM books WHERE id = ?').get(req.params.bookId) as Book | undefined;
+  if (!book) {
     errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书籍不存在');
     return;
   }
-  const existing = db.prepare('SELECT id FROM reading_progress WHERE user_id = ? AND book_id = ?').get(req.user!.userId, req.params.bookId);
+  if (sendIfReplaced(book, res)) return;
+  const existing = db.prepare('SELECT id, updated_at FROM reading_progress WHERE user_id = ? AND book_id = ?').get(req.user!.userId, req.params.bookId) as { id: string; updated_at: string } | undefined;
+
+  // 离线补传：readAt 早于服务器记录则不覆盖；readAt 比服务器当前时间晚 5 分钟以上按服务器当前时间
+  let updatedAt: string | null = null;
+  if (parsed.data.readAt) {
+    const now = Date.now();
+    const readMs = Math.min(Date.parse(parsed.data.readAt), now + 5 * 60_000);
+    if (existing && readMs < Date.parse(existing.updated_at.replace(' ', 'T') + 'Z')) {
+      const current = db.prepare('SELECT * FROM reading_progress WHERE user_id = ? AND book_id = ?').get(req.user!.userId, req.params.bookId);
+      successResponse(res, { ...(current as object), stale: true }, '服务器上的进度更新，已忽略');
+      return;
+    }
+    updatedAt = new Date(Math.min(readMs, now)).toISOString().slice(0, 19).replace('T', ' ');
+  }
 
   if (existing) {
-    db.prepare('UPDATE reading_progress SET chapter_index = ?, chapter_title = ?, scroll_top = ?, paragraph_index = ?, paragraph_offset = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND book_id = ?').run(
-      parsed.data.chapterIndex, parsed.data.chapterTitle, parsed.data.scrollTop, parsed.data.paragraphIndex, parsed.data.paragraphOffset, req.user!.userId, req.params.bookId
+    db.prepare('UPDATE reading_progress SET chapter_index = ?, chapter_title = ?, scroll_top = ?, paragraph_index = ?, paragraph_offset = ?, updated_at = COALESCE(?, CURRENT_TIMESTAMP) WHERE user_id = ? AND book_id = ?').run(
+      parsed.data.chapterIndex, parsed.data.chapterTitle, parsed.data.scrollTop, parsed.data.paragraphIndex, parsed.data.paragraphOffset, updatedAt, req.user!.userId, req.params.bookId
     );
   } else {
-    db.prepare('INSERT INTO reading_progress (id, user_id, book_id, chapter_index, chapter_title, scroll_top, paragraph_index, paragraph_offset) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-      uuidv4(), req.user!.userId, req.params.bookId, parsed.data.chapterIndex, parsed.data.chapterTitle, parsed.data.scrollTop, parsed.data.paragraphIndex, parsed.data.paragraphOffset
+    db.prepare('INSERT INTO reading_progress (id, user_id, book_id, chapter_index, chapter_title, scroll_top, paragraph_index, paragraph_offset, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))').run(
+      uuidv4(), req.user!.userId, req.params.bookId, parsed.data.chapterIndex, parsed.data.chapterTitle, parsed.data.scrollTop, parsed.data.paragraphIndex, parsed.data.paragraphOffset, updatedAt
     );
   }
 
   // Update shelf last_read_at
-  db.prepare('UPDATE shelf SET last_read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND book_id = ?').run(req.user!.userId, req.params.bookId);
+  db.prepare('UPDATE shelf SET last_read_at = COALESCE(?, CURRENT_TIMESTAMP) WHERE user_id = ? AND book_id = ?').run(updatedAt, req.user!.userId, req.params.bookId);
 
   const progress = db.prepare('SELECT * FROM reading_progress WHERE user_id = ? AND book_id = ?').get(req.user!.userId, req.params.bookId);
   successResponse(res, progress, '进度已保存');

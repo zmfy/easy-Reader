@@ -88,3 +88,37 @@ describe('离线阅读后端', () => {
     expect((await fetch(`${base}/reader/gone/chapters`)).status).toBe(200);
   });
 });
+
+describe('进度 readAt 先后判断', () => {
+  const post = (url: string, body: unknown) => fetch(`${base}${url}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  beforeEach(() => { getDb().prepare('DELETE FROM reading_progress').run(); });
+
+  it('readAt 早于服务器记录 → 不覆盖并返回 stale', async () => {
+    await post('/reader/t1/progress', { chapterIndex: 10, scrollTop: 0, readAt: '2026-12-01T10:00:00Z' });
+    const r = await (await post('/reader/t1/progress', { chapterIndex: 5, scrollTop: 0, readAt: '2026-12-01T09:00:00Z' })).json();
+    expect(r.data).toMatchObject({ stale: true, chapter_index: 10 });
+  });
+  it('readAt 晚于服务器记录 → 覆盖，updated_at 写 readAt', async () => {
+    await post('/reader/t1/progress', { chapterIndex: 5, scrollTop: 0, readAt: '2026-12-01T09:00:00Z' });
+    const r = await (await post('/reader/t1/progress', { chapterIndex: 8, scrollTop: 0, readAt: '2026-12-01T09:30:00Z' })).json();
+    expect(r.data).toMatchObject({ chapter_index: 8, updated_at: '2026-12-01 09:30:00' });
+    expect(r.data.stale).toBeUndefined();
+  });
+  it('readAt 超前服务器 5 分钟以上 → 按服务器当前时间写入', async () => {
+    const future = new Date(Date.now() + 3600_000).toISOString();
+    const r = await (await post('/reader/t1/progress', { chapterIndex: 1, scrollTop: 0, readAt: future })).json();
+    expect(Date.parse(r.data.updated_at.replace(' ', 'T') + 'Z')).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+  });
+  it('不带 readAt 保持旧行为', async () => {
+    const r = await (await post('/reader/t1/progress', { chapterIndex: 2, scrollTop: 0 })).json();
+    expect(r.data.chapter_index).toBe(2);
+  });
+  it('被取代的书写进度 → 409 BOOK_REPLACED 且不写入', async () => {
+    const res = await post('/reader/old/progress', { chapterIndex: 3, scrollTop: 0 });
+    expect(res.status).toBe(409);
+    expect(getDb().prepare("SELECT 1 FROM reading_progress WHERE book_id = 'old'").get()).toBeUndefined();
+  });
+  it('readAt 不是合法时间 → 422', async () => {
+    expect((await post('/reader/t1/progress', { chapterIndex: 1, scrollTop: 0, readAt: 'abc' })).status).toBe(422);
+  });
+});
