@@ -251,6 +251,8 @@ export interface ScanBatch {
   created_at: string
   applied_at?: string | null
   applied_by?: string | null
+  /** 仅详情接口：应用人的用户名（自动应用 / 用户已删除时为 null） */
+  applied_by_name?: string | null
   apply_summary?: string | null
   /** 同一次扫描拆成多批（每批最多 500 本）时：第几批 / 共几批 */
   part_index?: number | null

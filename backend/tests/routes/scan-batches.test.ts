@@ -83,3 +83,17 @@ describe('批次列表', () => {
     expect(rows.find(b => b.id === 'B1')).toMatchObject({ organize_title: null });
   });
 });
+
+describe('批次详情', () => {
+  it('应用人返回用户名 applied_by_name；自动应用 / 用户已删除时为 null', async () => {
+    const db = getDb();
+    db.prepare("DELETE FROM users WHERE id = 'u-applier'").run();
+    db.prepare("INSERT INTO users (id, username, password_hash) VALUES ('u-applier', '张三', 'x')").run();
+    db.prepare("INSERT INTO scan_batches (id, task_id, status, applied_by) VALUES ('B3', 't', 'applied', 'u-applier')").run();
+    db.prepare("INSERT INTO scan_batches (id, task_id, status, applied_by) VALUES ('B4', 't', 'applied', 'system-auto')").run();
+    const r3 = (await (await call('GET', '/B3')).json()).data.batch;
+    expect(r3).toMatchObject({ applied_by: 'u-applier', applied_by_name: '张三' });
+    const r4 = (await (await call('GET', '/B4')).json()).data.batch;
+    expect(r4).toMatchObject({ applied_by: 'system-auto', applied_by_name: null });
+  });
+});
