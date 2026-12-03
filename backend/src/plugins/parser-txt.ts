@@ -341,6 +341,17 @@ export class TxtParser implements ReaderPlugin {
    * reading; chapter boundaries and fingerprint input are left unchanged.
    */
   private leadingTextEnd = 0;
+  /** 没识别出任何章节、退回按长度分段（目录检查 / 写法识别用） */
+  private segmentFallback = false;
+
+  get usedSegmentFallback(): boolean {
+    return this.segmentFallback;
+  }
+
+  /** 规则切出的每章字节数（目录检查用） */
+  getChapterSizes(): number[] {
+    return this.chapters.map(c => c.endByte - c.startByte);
+  }
 
   async load(filePath: string): Promise<void> {
     this.filePath = filePath;
@@ -364,6 +375,7 @@ export class TxtParser implements ReaderPlugin {
     }
 
     this.toc = null;
+    this.segmentFallback = false;
     await this.scanChapters();
   }
 
@@ -504,6 +516,7 @@ export class TxtParser implements ReaderPlugin {
       const finalize = () => {
         if (chapters.length === 0 && this.fileSize > 0) {
           // No chapter headers found — split into ~100KB segments on line starts
+          this.segmentFallback = true;
           segmentStarts.forEach((start, num) => {
             chapters.push({
               index: num,

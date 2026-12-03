@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { readTxtLines } from '../../../src/services/txt-organize/lines';
 import { Candidate } from '../../../src/services/txt-organize/candidates';
-import { Label } from '../../../src/services/txt-organize/judge';
+import { fillPatternVolumes, Label } from '../../../src/services/txt-organize/judge';
 import {
   buildStructure, chineseNumeral, displayTitle, fixHeadingPairs, formatVolumeTitle, isStrictStrayNumber, verifyVerbatim, OrgStructure,
 } from '../../../src/services/txt-organize/structure';
@@ -890,3 +890,78 @@ describe('按全书定卷结果分组', () => {
     expect(structure.sections.map(s => s.title)).toEqual(['第一卷 风起（上）', '第一章 甲', '第二卷 七玄门风云（一）', '第二章 乙']);
   });
 });
+
+describe('patternVol 卷名前缀', () => {
+  it('fillPatternVolumes：chapter 无 volumeTitle 补 patternVol；AI 已给的不覆盖；非 chapter 不补', () => {
+    const mk = (id: number, patternVol?: string): Candidate => ({
+      id, lineNo: id, byteStart: 0, byteEnd: 0, text: 'x', bodyChars: 0, bodyLines: 0, prevSnippet: '', nextSnippet: '',
+      ruleHint: 'none', ...(patternVol ? { patternVol } : {}),
+    });
+    const cands = [mk(0, '上卷'), mk(1, '上卷'), mk(2, '上卷'), mk(3)];
+    const labels: Label[] = [
+      { id: 0, type: 'chapter' }, { id: 1, type: 'chapter', volumeTitle: '甲' },
+      { id: 2, type: 'noise', noiseKind: 'text' }, { id: 3, type: 'chapter' },
+    ];
+    fillPatternVolumes(cands, labels);
+    expect(labels.map(l => l.volumeTitle)).toEqual(['上卷', '甲', undefined, undefined]);
+  });
+
+  it('带 patternVol 的章按上卷 / 下卷分组，章标题去掉卷名前缀（有无空白都行）', async () => {
+    const text = [
+      '上卷 第一回　灵根', '正文1', '上卷第二回悟彻', '正文2', '下卷 第三回 四海', '正文3', '',
+    ].join('\n');
+    const f = write(text);
+    const candidates: Candidate[] = [];
+    const labels: Label[] = [];
+    for await (const line of readTxtLines(f)) {
+      const t = line.text.trim();
+      if (!t || !/回/.test(t)) continue;
+      const id = candidates.length;
+      candidates.push({
+        id, lineNo: line.lineNo, byteStart: line.byteStart, byteEnd: line.byteEnd, text: t, bodyChars: 4, bodyLines: 1,
+        prevSnippet: '', nextSnippet: '', ruleHint: 'ai_pattern', patternRole: 'chapter', patternVol: t.slice(0, 2),
+      });
+      labels.push({ id, type: 'chapter' });
+    }
+    fillPatternVolumes(candidates, labels);
+    const s = buildStructure(candidates, labels, fs.statSync(f).size);
+    expect(s.sections.map(x => [x.level, x.title])).toEqual([
+      [0, '上卷'], [1, '第一回 灵根'], [1, '第二回 悟彻'], [0, '下卷'], [1, '第三回 四海'],
+    ]);
+  });
+
+  async function planCase(patternVols: string[], plan: PlanGroup[]) {
+    const text = ['上卷 第一回　灵根', '正文1', '上卷 第二回　悟彻', '正文2', '下卷 第三回　四海', '正文3', ''].join('\n');
+    const f = write(text);
+    const candidates: Candidate[] = [];
+    const labels: Label[] = [];
+    for await (const line of readTxtLines(f)) {
+      const t = line.text.trim();
+      if (!t || !/回/.test(t)) continue;
+      const id = candidates.length;
+      candidates.push({
+        id, lineNo: line.lineNo, byteStart: line.byteStart, byteEnd: line.byteEnd, text: t, bodyChars: 4, bodyLines: 1,
+        prevSnippet: '', nextSnippet: '', ruleHint: 'ai_pattern', patternRole: 'chapter', patternVol: patternVols[id],
+      });
+      labels.push({ id, type: 'chapter' });
+    }
+    return buildStructure(candidates, labels, fs.statSync(f).size, plan);
+  }
+
+  it('采用全书定卷：卷名与 patternVol 一致 → 卷标题原样「上卷」「下卷」，章去掉卷名前缀', async () => {
+    const s = await planCase(['上卷', '上卷', '下卷'], [
+      { type: 'volume', startId: 0, name: '上卷' }, { type: 'volume', startId: 2, name: '下卷' },
+    ]);
+    expect(s.sections.map(x => [x.level, x.title])).toEqual([
+      [0, '上卷'], [1, '第一回 灵根'], [1, '第二回 悟彻'], [0, '下卷'], [1, '第三回 四海'],
+    ]);
+  });
+
+  it('采用全书定卷：patternVol 与所在卷名不同 → 不去前缀，卷标题仍按「第N卷」', async () => {
+    const s = await planCase(['上卷', '上卷', '下卷'], [{ type: 'volume', startId: 0, name: '全书' }]);
+    expect(s.sections.map(x => [x.level, x.title])).toEqual([
+      [0, '第一卷 全书'], [1, '上卷 第一回　灵根'], [1, '上卷 第二回　悟彻'], [1, '下卷 第三回　四海'],
+    ]);
+  });
+});
+

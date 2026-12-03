@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getDb } from '../db';
 import { authMiddleware, adminMiddleware } from '../middleware/auth';
 import { successResponse, errorResponse } from '../utils/response';
+import { kickTocCheck } from '../services/toc-check';
 import { applyBatchAsync, getOrganizeItem, hasUndecidedDamaged, DAMAGED_UNDECIDED_MESSAGE } from '../services/batch-applier';
 import { applyOrganizeDecision, ORGANIZE_DECISIONS } from '../services/txt-organize/apply';
 import type { OrganizedDuplicatePayload } from '../services/txt-organize/job';
@@ -114,6 +115,7 @@ router.post('/:id/apply', authMiddleware, adminMiddleware, async (req: Request, 
   try {
     const result = await applyBatchAsync(req.params.id, req.user!.userId);
     successResponse(res, result, '已应用');
+    kickTocCheck();   // 新入库的 TXT 书检查目录
   } catch (err) {
     errorResponse(res, 500, 'INTERNAL_ERROR', (err as Error).message);
   }
