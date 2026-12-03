@@ -33,7 +33,9 @@
                 笔记整理
               </el-button>
               <!-- 已在书架时显示状态，再点一次移出书架 -->
+              <!-- 手机上与「下载到本机」并排各占半宽；PDF 不提供离线，书架按钮仍占整行 -->
               <el-button
+                :class="{ 'half-btn': offlineCapable }"
                 :loading="shelfBusy"
                 :title="onShelf ? '点击移出书架' : '加入书架'"
                 @click="toggleShelf"
@@ -41,6 +43,14 @@
                 <component :is="onShelf ? IconCheck : IconPlus" :size="16" :stroke-width="1.75" />
                 {{ onShelf ? '已在书架' : '加入书架' }}
               </el-button>
+              <OfflineDownloadButton
+                v-if="offlineCapable"
+                :key="book.id"
+                class="half-btn"
+                :book-id="book.id"
+                :title="displayTitle"
+                :author="book.author || undefined"
+              />
             </div>
           </div>
 
@@ -136,6 +146,10 @@
 
             <p v-if="book?.organized_stale" class="note note--warning mismatch-note">
               原文件已变化，整理版可能过时
+            </p>
+
+            <p v-if="authStore.isAdmin && book?.toc_suspect" class="note note--warning mismatch-note">
+              目录可能没切好（{{ book.toc_suspect }}）。建议 AI 整理。
             </p>
 
             <div class="info-tags">
@@ -241,6 +255,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { IconNotebook, IconSitemap } from '@tabler/icons-vue'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import AiFillPreviewDialog from '@/components/AiFillPreviewDialog.vue'
+import OfflineDownloadButton from '@/components/OfflineDownloadButton.vue'
 import { libraryApi } from '@/api/library'
 import { useShelfToggle } from '@/composables/useShelfToggle'
 import { deleteBookWithPrompts } from '@/composables/useBookDelete'
@@ -304,6 +319,8 @@ const { onShelf, busy: shelfBusy, refresh: refreshShelf, toggle: toggleShelf } =
 const progress = ref<ReadingProgress | null>(null)
 const readLabel = computed(() => readButtonLabel(progress.value))
 const displayTitle = computed(() => book.value?.display_title || book.value?.title || '')
+// PDF 不提供离线下载
+const offlineCapable = computed(() => !!book.value && book.value.file_format?.toLowerCase() !== 'pdf')
 
 const editForm = reactive({
   title: '',
@@ -612,7 +629,7 @@ watch(() => route.params.bookId, () => { fetchBook() })
     overflow: hidden;
   }
 
-  /* 两列：阅读、书架占整行，学习导图 / 笔记整理并排，按钮区不高过封面
+  /* 两列：阅读占整行，学习导图 / 笔记整理并排，加入书架 / 下载到本机并排（PDF 无下载时书架占整行），按钮区不高过封面
      （选择器加上 .cover-section：下方基础样式 .cover-actions 写在后面，同级会被它盖掉） */
   .cover-section .cover-actions {
     margin-top: 0;
@@ -626,7 +643,8 @@ watch(() => route.params.bookId, () => { fetchBook() })
     grid-column: 1 / -1;
   }
 
-  .cover-actions > .study-btn {
+  .cover-actions > .study-btn,
+  .cover-actions > .half-btn {
     grid-column: auto;
     padding-left: 6px;
     padding-right: 6px;
@@ -682,7 +700,9 @@ watch(() => route.params.bookId, () => { fetchBook() })
 
 /* 很窄的屏幕（≤360px）半宽按钮放不下「图标 + 四个字」，只留文字 */
 @media (max-width: 360px) {
-  .cover-actions > .study-btn svg {
+  .cover-actions > .study-btn svg,
+  /* :deep：下载按钮的图标在子组件里，不带本页的 scoped 属性 */
+  .cover-actions > .half-btn :deep(svg) {
     display: none;
   }
 }

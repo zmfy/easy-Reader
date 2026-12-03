@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>Templates for easy-Reader (简单书房), a self-hosted novel and e-book reader for your NAS.</Profile>
+  <Icon>https://raw.githubusercontent.com/zmfy/easy-Reader/main/deploy/stores/common/icons/icon-512.png</Icon>
+  <WebPage>https://easyreader.ucool.uk/</WebPage>
+  <!-- 论坛支持帖开好后填上，并同步改模板的 <Support> -->
+  <!-- <Forum>https://forums.unraid.net/topic/XXXXX-support-easy-reader/</Forum> -->
+</CommunityApplications>

@@ -1,0 +1,14 @@
+{
+    ".url": {
+        "easy-reader.Application": {
+            "title": "简单书房",
+            "desc": "自托管小说阅读器",
+            "icon": "images/icon-{0}.png",
+            "type": "url",
+            "protocol": "http",
+            "port": "8380",
+            "url": "/",
+            "allUsers": true
+        }
+    }
+}

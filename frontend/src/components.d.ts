@@ -58,6 +58,7 @@ declare module 'vue' {
     MindExpandPanel: typeof import('./components/MindExpandPanel.vue')['default']
     MindMapCanvas: typeof import('./components/MindMapCanvas.vue')['default']
     NotificationBell: typeof import('./components/NotificationBell.vue')['default']
+    OfflineDownloadButton: typeof import('./components/OfflineDownloadButton.vue')['default']
     OfflineNotice: typeof import('./components/OfflineNotice.vue')['default']
     OpdsBookDialog: typeof import('./components/OpdsBookDialog.vue')['default']
     OpdsSourceDialog: typeof import('./components/OpdsSourceDialog.vue')['default']

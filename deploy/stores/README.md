@@ -1,0 +1,72 @@
+# 应用商店上架
+
+| 目录 | 商店 | 状态 |
+|---|---|---|
+| `common/` | 各商店共用素材（元数据、compose、文案、图标、截图） | ✅ |
+| `unraid/` | Unraid Community Applications | ✅ 2026-12-03 已提交并自动批准（仓库 zmfy/unraid-templates，商店显示名 zmfy's Repository） |
+| `casaos/` | CasaOS / ZimaOS 应用商店 | ✅ 2026-12-03 已提 PR [#1198](https://github.com/IceWhaleTech/CasaOS-AppStore/pull/1198)，等审核 |
+| — | BigBear CasaOS（第三方商店） | ❌ 跳过：作者已把仓库设为私有（GitHub 404），无法投稿 |
+| `fnos/` | 飞牛 fnOS：官方应用中心 + 社区商店 conversun/fnos-apps | 🟡 包已做好，待 fnOS 实机测试后投稿 |
+
+**前提**：模板里的图标、截图引用的是本仓库 `main` 分支的 raw 链接（`deploy/stores/common/...`），**先把 `deploy/stores/` 推到 GitHub** 再去提交。
+
+---
+
+## Unraid
+
+商店要求仓库**根目录**有 `ca_profile.xml` 和 `LICENSE`，所以单独建一个公开仓库，把 `unraid/` 的内容放在仓库根目录。
+
+1. 在 GitHub 建公开仓库 **`zmfy/unraid-templates`**（换名字的话，同步改 `templates/easy-reader.xml` 里的 `<TemplateURL>`）。
+2. 把 `unraid/` 下的 `LICENSE`、`ca_profile.xml`、`templates/easy-reader.xml` 推到该仓库的 `main`。
+3. （推荐）在 Unraid 论坛开一个支持帖，把链接填进 `ca_profile.xml` 的 `<Forum>` 和模板的 `<Support>`（目前先用 GitHub Issues）。
+4. 打开 <https://ca.unraid.net/submit/new>，用 Unraid 账号登录，填仓库地址，依次跑 **Validate** 和 **Scan**，有问题改完重新提交。
+
+模板要点：
+- 镜像用 `latest`（Unraid 用户习惯在 Docker 页「有更新」一键升级），**发版时不用改模板**。
+- 分类填的是 `MediaServer:Books`。官方建议用 Apps 里的 Application Categorizer 插件确认分类，提交时如果校验报错就按提示改。
+- 端口 8080→3000；HTTPS（8443→3443）、`JWT_SECRET`（掩码显示）、`TRUST_PROXY`、`USAGE_STATS` 放在「高级」里。
+
+## CasaOS / ZimaOS
+
+1. Fork <https://github.com/IceWhaleTech/CasaOS-AppStore>，新建分支。
+2. 把 `casaos/Apps/EasyReader/` 整个复制到 fork 仓库的 `Apps/EasyReader/`（compose、`icon.png`、`thumbnail.png`、`screenshot-1〜3.png`）。
+3. 提 PR，说明「新应用」以及验证方法（例：「在 CasaOS 上自定义安装测试过，`docker compose config -q` 通过」）。CI 会检查 `name`、`x-casaos.id` 的格式和 `docker compose config`。
+4. 官方 PR 可能排队较久。（第三方商店 BigBear CasaOS 原本也能投，但 2026-12 起作者已把仓库设为私有，暂时投不了。）
+
+模板要点：
+- `x-casaos.id` 用官网域名反写：`uk.ucool.easyreader`。
+- 图标、截图的链接写的是官方仓库的 jsDelivr 地址（`IceWhaleTech/CasaOS-AppStore@main/Apps/EasyReader/...`），合并之前打不开是正常的，官方的应用都这么写。
+- 书库目录：`/DATA/Media/Books`；数据目录：`/DATA/AppData/$AppID/data`。
+- 镜像是**固定版本**（`1.10.3`），商店靠 `version` 判断升级 → **每次发版要提 PR 更新** `image`、`version`、`update_at`、`release_notes`。
+
+## 飞牛 fnOS
+
+有两个渠道，要的东西不一样：
+
+| 渠道 | 提交什么 | 在哪 |
+|---|---|---|
+| **官方应用中心** | 自包含的 `.fpk`（x86、arm 各一个） | 本目录 `fnos/`，`bash deploy/stores/fnos/build.sh` 生成到 `fnos/dist/`（不进库） |
+| **社区商店** [conversun/fnos-apps](https://github.com/conversun/fnos-apps) | 源目录 `apps/easy-reader/` + `scripts/apps/easy-reader/`，由它的 CI 打包、每天跟上游版本 | 本机 `~/projects/fnos-apps`，分支 `add-easy-reader`（已本地提交，未推送） |
+
+`fnos/easy-reader/` 的结构（fpk = tar.gz）：
+
+- `manifest`：应用信息。`platform` 只能填一个值，所以 x86、arm 各出一个包；`checksum` 由 build.sh 填 `app.tgz` 的 md5。
+- `app/docker/docker-compose.yaml`：端口 `${TRIM_SERVICE_PORT}`（manifest 的 `service_port`，**8380**，避开 8080 的常见冲突），数据 `${TRIM_PKGVAR}/data`，书库 `${BOOKS_DIR}`。
+- `cmd/`：生命周期脚本。`install_callback` 把书库目录写进 `docker/.env`（向导填的路径 > 数据共享目录「应用文件/EasyReader」> 应用数据目录下的 books）；升级时 `upgrade_init/upgrade_callback` 备份、恢复 `.env`；`main` 只报告容器状态（启停由应用中心跑 compose）。
+- `wizard/install`：安装向导（默认账号提示 + 书库目录）。没有做「卸载时清除数据」：容器以 root 写文件，应用用户删不掉，保持系统默认（卸载保留数据）。
+- 图标：`ICON.PNG` 64、`ICON_256.PNG` 256，官方要求正方形直角，由 `common/icons/icon-maskable-512.png` 裁切缩放。
+
+**发版时**：改 `fnos/easy-reader/manifest` 的 `version`、`changelog` 和 compose 的镜像 tag（build.sh 会检查两者一致）→ 重新 build → 到开发者平台上传新包。社区商店的 CI 自动跟上游 release（只认 `vX.Y.Z`，不认 `study-v*`），不用管。
+
+**投稿前还差**：
+
+1. 找一台 fnOS（真机或 PVE 虚拟机），应用中心 →「手动安装」两个渠道的 fpk，测：安装向导（留空 / 填路径）、打开网页、启停、升级（装旧版再装新版，书库设置要保留）、卸载。
+2. 社区商店：在 fnOS 上跑 fnos-apps 的 L1〜L3 测试（`scripts/test/static-check.sh easy-reader`、`verify-fpk.sh`、`run-fpk-tests.sh`；L1 需要 `jq`），fork 后推分支、提 PR，PR 里贴测试输出。
+3. 官方应用中心：在 <https://developer.fnnas.com/> 注册开发者账号，上传 `dist/` 里的 fpk。
+
+## 已做的验证（2026-12-03）
+
+- Unraid XML、`ca_profile.xml` 格式正确；按模板参数启动容器，首页 200、`/health` 正常。
+- CasaOS：按官方校验脚本（`.github/actions/validate-compose`）的规则检查了 `name`、`id` 的格式和 `docker compose config -q`，均通过；按模板启动的容器健康检查为 healthy。
+- 飞牛：两个 fpk 结构、manifest（platform、checksum）检查通过；用模拟的 TRIM_* 环境变量跑了 install/upgrade 回调和 status，compose 实际启动后首页、`/health` 均 200。fnos-apps 侧用它的 `build-fpk.sh` 成功出包，脚本语法、JSON 检查通过；L1 static-check 因本机没有 jq 未跑。
+- 都是用本地构建的镜像代替 Docker Hub 镜像测试的。没有在真实的 Unraid / CasaOS 系统上安装过，提交前最好在真机上装一次。

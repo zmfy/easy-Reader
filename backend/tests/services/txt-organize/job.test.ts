@@ -15,6 +15,9 @@ let mockAiConfigured = true;
 let mockFail = false;
 let mockChatCalls = 0;
 let mockVolumeFail = false;
+let mockSummaryThrow = false;
+// 认标题写法的回复（默认不给写法）；不计入 mockChatCalls
+let mockPatternReply = JSON.stringify({ patterns: [] });
 jest.mock('../../../src/ai/ai-manager', () => ({
   isAiConfigured: () => mockAiConfigured,
   aiManager: {
@@ -24,10 +27,11 @@ jest.mock('../../../src/ai/ai-manager', () => ({
         if (mockVolumeFail) throw new Error('定卷请求失败');
         return JSON.stringify({ groups: [] });
       }
+      if (prompt.includes('短行统计摘要')) return mockPatternReply;
       mockChatCalls++;
       if (mockFail) return '不是 JSON';
       const labels = [...prompt.matchAll(/^#(\d+)\t([^\t]+)\t/gm)].map(m => (
-        /^第.+章/.test(m[2])
+        /^(?:[上下]卷\s*)?第.+[章回]/.test(m[2]) && !/^第三回合/.test(m[2])
           ? { id: Number(m[1]), type: 'chapter' }
           : { id: Number(m[1]), type: 'noise', noiseKind: 'text' }
       ));
@@ -35,6 +39,17 @@ jest.mock('../../../src/ai/ai-manager', () => ({
     },
   },
 }));
+
+jest.mock('../../../src/services/txt-organize/patterns/summary', () => {
+  const actual = jest.requireActual('../../../src/services/txt-organize/patterns/summary');
+  return {
+    ...actual,
+    buildPatternSummary: (...args: unknown[]) => {
+      if (mockSummaryThrow) return Promise.reject(new Error('摘要出错'));
+      return actual.buildPatternSummary(...args);
+    },
+  };
+});
 
 // 写出阶段强制失败（封面已复制之后的失败）；mockTouchSource：写出之后改动原文件
 let mockWriteFail = false;
@@ -139,6 +154,8 @@ beforeEach(() => {
   mockFail = false;
   mockChatCalls = 0;
   mockVolumeFail = false;
+  mockSummaryThrow = false;
+  mockPatternReply = JSON.stringify({ patterns: [] });
   mockWriteFail = false;
   mockTouchSource = false;
   mockCleanupThrow = false;
@@ -424,4 +441,59 @@ it('整理期间原文件被修改 → 任务 failed，不留整理版', async (
   expect(db.prepare("SELECT COUNT(*) AS n FROM books WHERE organized_from = 'b18'").get()).toEqual({ n: 0 });
   expect(db.prepare('SELECT COUNT(*) AS n FROM scan_batches').get()).toEqual({ n: 0 });
   expect(fs.existsSync(path.join(ORGANIZED, `${created.id}.epub`))).toBe(false);
+});
+
+const XYJ_VOL_PATTERN = {
+  role: 'chapter', regex: '^(?<vol>[上下]卷)\\s*(?<num>第[一二三四五六七八九十百零〇两]+回)',
+  examples: ['上卷 第一回　灵根育孕源流出', '下卷 第四回　官封弼马心何足'], volumeGroup: 'vol',
+};
+
+function addXyj(id: string): void {
+  const lines = ['书名：西游记', '作者：吴承恩', ''];
+  const heads = ['上卷 第一回　灵根育孕源流出', '上卷 第二回　悟彻菩提真妙理', '上卷 第三回　四海千山皆拱伏', '下卷 第四回　官封弼马心何足', '下卷 第五回　乱蟠桃大圣偷丹'];
+  // 写法验收要求章数占比 ≤5%、章长中位数 ≥300 字：每章 22 行正文
+  for (const h of heads) {
+    lines.push(h);
+    for (let i = 0; i < 22; i++) lines.push('　　话说那花果山上的石猴出世之后与群猴同住。');
+    lines.push('');
+  }
+  const file = path.join(BOOKS, `${id}.txt`);
+  fs.writeFileSync(file, lines.join('\n'));
+  db.prepare(
+    `INSERT INTO books (id, title, author, summary, category, cover_url, file_path, file_format, status, file_size)
+     VALUES (?, '西游记', '吴承恩', '', '', NULL, ?, 'txt', 'normal', ?)`
+  ).run(id, file, fs.statSync(file).size);
+}
+
+it('认写法后行内卷名进入分组：上卷(3) / 下卷(2)，章标题去掉卷名前缀', async () => {
+  addXyj('xyj');
+  mockPatternReply = JSON.stringify({ patterns: [XYJ_VOL_PATTERN] });
+  const created = job.requestOrganize('xyj', ADMIN);
+  await waitStatus(created.id, 'review');
+  const done = job.getActiveOrganizeJob('xyj')!;
+  const org = db.prepare('SELECT id FROM books WHERE organized_from = ?').get('xyj') as { id: string };
+  const batch = db.prepare("SELECT id FROM scan_batches WHERE task_id = ?").get(created.id) as { id: string };
+  const item = db.prepare('SELECT payload FROM scan_batch_items WHERE batch_id = ?').get(batch.id) as { payload: string };
+  const toc = JSON.parse(item.payload).organized.toc as Array<{ title: string; level: number }>;
+  expect(toc.map(t => `${t.level}:${t.title}`)).toEqual([
+    '0:前言', '0:上卷', '1:第一回 灵根育孕源流出', '1:第二回 悟彻菩提真妙理', '1:第三回 四海千山皆拱伏',
+    '0:下卷', '1:第四回 官封弼马心何足', '1:第五回 乱蟠桃大圣偷丹',
+  ]);
+  expect(org.id).toBe(done.result_book_id);
+});
+
+it('认写法 AI 返回非法内容 → 任务照常完成，notes 含「未采用 AI 识别的标题写法」', async () => {
+  addBook('b-badpat');
+  mockPatternReply = '不是 JSON';
+  const created = job.requestOrganize('b-badpat', ADMIN);
+  await waitStatus(created.id, 'review');
+  expect(job.getActiveOrganizeJob('b-badpat')!.notes.some(n => n.includes('未采用 AI 识别的标题写法'))).toBe(true);
+});
+
+it('认写法步骤内部抛错（摘要出错）→ 任务照常完成，notes 记未采用原因', async () => {
+  addBook('b-sumthrow');
+  mockSummaryThrow = true;
+  const created = job.requestOrganize('b-sumthrow', ADMIN);
+  await waitStatus(created.id, 'review');
+  expect(job.getActiveOrganizeJob('b-sumthrow')!.notes).toContain('未采用 AI 识别的标题写法：摘要出错');
 });

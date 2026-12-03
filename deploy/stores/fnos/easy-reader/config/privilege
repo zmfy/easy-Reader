@@ -1,0 +1,7 @@
+{
+    "defaults": {
+        "run-as": "package"
+    },
+    "username": "easy-reader",
+    "groupname": "easy-reader"
+}

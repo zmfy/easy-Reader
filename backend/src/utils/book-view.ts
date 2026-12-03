@@ -4,7 +4,7 @@ import { Request } from 'express';
 /**
  * 普通用户不需要、也不应看到书籍文件在服务器上的绝对路径（会暴露目录结构）；
  * 管理员页面（问题书籍、扫描审核等）仍需要路径。
- * 导入来源（外部书源）信息同样只给管理员看。
+ * 导入来源（外部书源）信息、目录检查结果（toc_suspect）同样只给管理员看。
  */
 export function hideFilePathForNonAdmin<T extends object>(req: Request, data: T): T;
 export function hideFilePathForNonAdmin<T extends object>(req: Request, data: T[]): T[];
@@ -12,8 +12,9 @@ export function hideFilePathForNonAdmin<T extends object>(req: Request, data: T 
   if (req.user?.role === 'admin') return data;
   const strip = (row: T): T => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { file_path, import_source_id, import_source_name, ...rest } = row as T & {
+    const { file_path, import_source_id, import_source_name, toc_suspect, toc_check_version, ...rest } = row as T & {
       file_path?: unknown; import_source_id?: unknown; import_source_name?: unknown;
+      toc_suspect?: unknown; toc_check_version?: unknown;
     };
     return rest as T;
   };

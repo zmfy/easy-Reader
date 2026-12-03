@@ -39,6 +39,7 @@ jest.mock('../../src/ai/ai-manager', () => {
       searchChat: async () => JSON.stringify({ knownVolumes: [] }),
       chat: async (prompt: string) => {
         if (prompt.includes('全书目录提纲')) return JSON.stringify({ groups: [] });
+        if (prompt.includes('短行统计摘要')) return JSON.stringify({ patterns: [] });
         const labels = [...prompt.matchAll(/^#(\d+)\t([^\t]+)\t/gm)].map(m => (
           /^第.+章/.test(m[2])
             ? { id: Number(m[1]), type: 'chapter' }

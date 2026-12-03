@@ -10,7 +10,9 @@ import { removeCoverFiles, saveCoverFile } from '../../utils/cover';
 import { readCover } from '../opds-download';
 import { notifyOrganizeResult } from '../notices';
 import { collectCandidates } from './candidates';
-import { judgeCandidates } from './judge';
+import { fillPatternVolumes, judgeCandidates } from './judge';
+import { buildLineIndex, buildPatternSummary } from './patterns/summary';
+import { learnHeadingPatterns } from './patterns/learn';
 import { buildStructure } from './structure';
 import { planVolumes } from './volume-plan';
 import { organizedDir, writeOrganizedEpub } from './writer';
@@ -28,7 +30,7 @@ export const ORGANIZE_DAILY_LIMIT = 3;
 const ORGANIZED_SUFFIX = '（整理版）';
 
 export type OrganizeJobStatus = 'pending' | 'running' | 'review' | 'failed' | 'done' | 'restored';
-export type OrganizePhase = 'candidates' | 'judging' | 'volumes' | 'writing';
+export type OrganizePhase = 'patterns' | 'candidates' | 'judging' | 'volumes' | 'writing';
 
 export interface OrganizeJob {
   id: string;
@@ -258,13 +260,28 @@ async function runJob(job: { id: string; book_id: string; requested_by: string; 
   const stat = fs.statSync(srcPath);
   const setPhase = db.prepare('UPDATE txt_organize_jobs SET phase = ? WHERE id = ?');
   db.prepare('UPDATE txt_organize_jobs SET src_size = ?, src_mtime = ?, phase = ? WHERE id = ?')
-    .run(stat.size, stat.mtimeMs, 'candidates', job.id);
+    .run(stat.size, stat.mtimeMs, 'patterns', job.id);
 
   // 1. 候选行；原书目录（审核页对比用）取自同一次解析
   const parser = new TxtParser();
   await parser.load(srcPath);
   const originalToc = (await parser.getChapters()).map(c => ({ title: c.title, level: c.level ?? 0 }));
-  const { candidates } = await collectCandidates(srcPath, parser);
+  // 0. AI 先认这本书的标题写法（只补候选行，不动规则已有的；失败不影响任务，原因记 notes）
+  const ruleScan = await collectCandidates(srcPath, parser);
+  let learned: Awaited<ReturnType<typeof learnHeadingPatterns>>;
+  try {
+    const index = await buildLineIndex(srcPath);
+    const summary = await buildPatternSummary(index, parser, { title: book.title, author: book.author, fileSize: stat.size });
+    learned = await learnHeadingPatterns({
+      index, summary, book: { title: book.title, author: book.author },
+      existingLineNos: new Set(ruleScan.candidates.map(c => c.lineNo)),
+      restartLineNos: ruleScan.candidates.filter(c => c.ruleHint === 'volume').map(c => c.lineNo),
+    }, db);
+  } catch (err) {
+    learned = { accepted: [], notes: [`未采用 AI 识别的标题写法：${(err instanceof Error && err.message) || String(err)}`] };
+  }
+  setPhase.run('candidates', job.id);
+  const { candidates, addedByPattern } = await collectCandidates(srcPath, parser, learned.accepted);
   db.prepare('UPDATE txt_organize_jobs SET candidate_count = ?, phase = ? WHERE id = ?').run(candidates.length, 'judging', job.id);
 
   // 2. AI 判定
@@ -272,11 +289,17 @@ async function runJob(job: { id: string; book_id: string; requested_by: string; 
   const judged = await judgeCandidates(candidates, { title: book.title, author: book.author }, db,
     (done, total) => { progress.run(done, total, job.id); });
 
+  fillPatternVolumes(candidates, judged.labels);
+
   // 2.5 全书定卷（失败不影响任务，退回逐批结果）
   setPhase.run('volumes', job.id);
   const volumePlan = await planVolumes(candidates, judged.labels, { title: book.title, author: book.author }, db, { webSearch: job.web_search === 1 });
   const structure = buildStructure(candidates, judged.labels, stat.size, volumePlan.plan);
-  const notes = [...judged.notes, ...volumePlan.notes, ...structure.notes];
+  const notes = [
+    ...learned.notes,
+    ...(addedByPattern > 0 ? [`AI 识别标题写法补出 ${addedByPattern} 行候选`] : []),
+    ...judged.notes, ...volumePlan.notes, ...structure.notes,
+  ];
   setPhase.run('writing', job.id);
 
   // 3. 写整理版 EPUB（逐字校验不一致时 writer 自己删文件并抛错）

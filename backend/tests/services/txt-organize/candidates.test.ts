@@ -167,3 +167,46 @@ describe('collectCandidates', () => {
     expect(growth).toBeLessThan(100 * 1024 * 1024);
   }, 60000);
 });
+
+describe('collectCandidates 写法匹配并入', () => {
+  const BOOK = '上卷 第一回 灵根育孕\n' + '他走'.repeat(50) + '\n第二回 悟彻菩提\n' + '内容'.repeat(30) + '\n';
+  const pat = { role: 'chapter' as const, regex: '^x', examples: [] };
+  it('「上卷 第一回…」原本不是候选，写法匹配后加入，hint=ai_pattern、patternVol=上卷，bodyChars 正确', async () => {
+    const f = write('ap1.txt', BOOK);
+    const r = await collectCandidates(f, await loaded(f), [{ pattern: pat, matches: [{ lineNo: 0, text: '上卷 第一回 灵根育孕', num: 1, vol: '上卷' }] }]);
+    expect(r.addedByPattern).toBe(1);
+    expect(r.candidates.map(c => c.id)).toEqual([0, 1]);
+    expect(r.candidates[0]).toMatchObject({ lineNo: 0, ruleHint: 'ai_pattern', patternVol: '上卷', patternRole: 'chapter', bodyChars: 100 });
+  });
+  it('已是候选且规则 hint=heading 的行保留 heading；hint=none 的改为 ai_pattern', async () => {
+    const f = write('ap2.txt', TEXT);
+    const p = await loaded(f);
+    const base = await collectCandidates(f, p);
+    const hinted = base.candidates.find(c => c.ruleHint === 'heading');
+    const none = base.candidates.find(c => c.ruleHint === 'none');
+    const learned = [{ pattern: pat, matches: base.candidates.map(c => ({ lineNo: c.lineNo, text: c.text })) }];
+    const r = await collectCandidates(f, p, learned);
+    expect(r.addedByPattern).toBe(0);
+    if (hinted) expect(r.candidates.find(c => c.id === hinted.id)!.ruleHint).toBe('heading');
+    expect(none).toBeDefined();
+    expect(r.candidates.find(c => c.id === none!.id)!.ruleHint).toBe('ai_pattern');
+  });
+  it('规则 hint=heading 的行被带 vol 的写法匹配时也记 patternVol，hint 仍为 heading', async () => {
+    const f = write('ap4.txt', TEXT);
+    const p = await loaded(f);
+    const base = await collectCandidates(f, p);
+    const hinted = base.candidates.find(c => c.ruleHint === 'heading')!;
+    expect(hinted).toBeDefined();
+    const learned = [{ pattern: pat, matches: [{ lineNo: hinted.lineNo, text: hinted.text, vol: '下卷' }] }];
+    const r = await collectCandidates(f, p, learned);
+    expect(r.candidates.find(c => c.id === hinted.id)).toMatchObject({ ruleHint: 'heading', patternVol: '下卷' });
+  });
+  it('不传 learned 时结果与现在完全相同（addedByPattern=0）', async () => {
+    const f = write('ap3.txt', TEXT);
+    const p = await loaded(f);
+    const a = await collectCandidates(f, p);
+    const b = await collectCandidates(f, p, []);
+    expect(a.addedByPattern).toBe(0);
+    expect(b.candidates).toEqual(a.candidates);
+  });
+});

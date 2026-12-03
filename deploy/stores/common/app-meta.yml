@@ -1,0 +1,87 @@
+# 各应用商店模板共用的元数据（唯一来源）：CasaOS / Unraid / 1Panel / fnOS 的模板都照这里填
+# 发版时改 version，并同步 docker-compose.yml 里的镜像 tag
+
+id: easy-reader
+name:
+  zh: 简单书房
+  en: easy-Reader
+version: 1.11.0
+image: dls7788/easy-reader
+architectures: [amd64, arm64]
+license: MIT            # 学习版 easy-learner 是 AGPL-3.0
+
+links:
+  website: https://easyreader.ucool.uk/
+  source: https://github.com/zmfy/easy-Reader
+  docs: https://easyreader.ucool.uk/guides
+  changelog: https://easyreader.ucool.uk/changelog
+  dockerhub: https://hub.docker.com/r/dls7788/easy-reader
+  api_docs: /api/docs   # 部署后的相对路径
+
+# 商店分类（各家叫法不同，按就近挑选）
+categories: [Media, Books, Productivity]   # 中文：影音娱乐 / 阅读 / 效率工具
+tags: [novel, ebook, reader, txt, epub, opds, self-hosted, nas, ai, tts]
+
+web_ui:
+  port: 3000            # 容器内端口
+  default_host_port: 8080
+  scheme: http
+  path: /
+
+ports:
+  - container: 3000
+    host: 8080
+    protocol: tcp
+    required: true
+    description:
+      zh: Web 界面
+      en: Web UI
+  - container: 3443
+    host: 8443
+    protocol: tcp
+    required: false
+    description:
+      zh: HTTPS（可选，需在设置页启用并提供证书）
+      en: HTTPS (optional; enable in Settings and provide your certificate)
+
+volumes:
+  - container: /app/books
+    host_example: /volume1/books
+    mode: rw
+    description:
+      zh: 书库目录（txt / epub / pdf / umd），需要可写：扫描时会把 GBK 等编码的 TXT 转为 UTF-8
+      en: Library folder (txt / epub / pdf / umd). Must be writable — GBK/BIG5 TXT files are converted to UTF-8 in place during scans.
+  - container: /app/data
+    host_example: /volume1/docker/easy-reader
+    mode: rw
+    description:
+      zh: 数据库、封面、听书缓存、登录密钥。升级和迁移时保留这个目录
+      en: Database, covers, TTS cache and secrets. Keep this folder when upgrading or migrating.
+
+env:                    # 都是可选的
+  - name: JWT_SECRET
+    description:
+      zh: 登录令牌签名密钥，不设置时首次启动自动生成并保存在 /app/data
+      en: Token signing key. Auto-generated and stored in /app/data if unset.
+  - name: TRUST_PROXY
+    description:
+      zh: 经反向代理访问时设置，一层代理填 1；直接暴露端口时不要设置
+      en: Set to 1 when behind one reverse proxy; leave unset when exposing the port directly.
+  - name: USAGE_STATS
+    description:
+      zh: 设为 off 关闭匿名使用统计
+      en: Set to "off" to disable anonymous usage statistics.
+  - name: TZ
+    default: Asia/Shanghai
+    description:
+      zh: 时区
+      en: Time zone
+
+healthcheck: http://localhost:3000/health
+
+first_login:
+  username: admin
+  password: admin123
+  note:
+    zh: 首次登录后必须先修改密码
+    en: You must change the password on first login.

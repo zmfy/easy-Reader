@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { kickTocCheck } from './toc-check';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { getDb } from '../db';
@@ -348,6 +349,7 @@ export async function runScanTask(taskId: string, options: ScanOptions): Promise
           else applyBatch(batch.id, 'system-auto');
         }
         if (needsReview) notifyScanReview();
+        kickTocCheck();   // 新入库的 TXT 书检查目录
       } else {
         console.log(`[scan ${taskId}] empty result, no batch created`);
       }

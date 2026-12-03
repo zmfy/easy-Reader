@@ -39,7 +39,7 @@ const INSTRUCTIONS = `你是中文网络小说 TXT 的目录整理助手。下�
   - stray_number：正文里夹杂的另一套编号，整行只有「第N章」之类、没有章名，且编号不大于前面已出现的有名章节编号。例：已有「第二章 青牛镇」后又出现孤零零的「第2章」。
   - text：恰好以「第」「《」等开头、但其实是正文句子或说明的行。例：「第二卷《山水郎》结束。」「第三回合他输了……」；以「第…回」开头的句子也是 text。
 
-判断时请充分利用每行给出的 bodyChars / bodyLines（到下一候选行之间的正文字数 / 行数）和 prev / next 前后文片段：真正的章节后面通常有几百字以上的正文，正文极短或为 0 的候选行更可能是 noise 或 duplicate；hint 是规则预判（heading / volume / none），仅供参考，可以推翻。
+判断时请充分利用每行给出的 bodyChars / bodyLines（到下一候选行之间的正文字数 / 行数）和 prev / next 前后文片段：真正的章节后面通常有几百字以上的正文，正文极短或为 0 的候选行更可能是 noise 或 duplicate；hint 是规则预判（heading / volume / none / ai_pattern），仅供参考，可以推翻；ai_pattern 表示该行符合本书已识别的标题写法，同样仅供参考。
 
 只需判断类型，不要给出或改写标题（目录标题由程序从原文得出）。
 
@@ -59,7 +59,7 @@ class InvalidBatch extends Error {}
 class AiCallFailed extends Error {}
 
 /** AI 服务商的内容审核拦截了输入或输出（如 MiniMax 的 new_sensitive）：同样内容重试必然失败，改为拆批定位 */
-class ContentBlocked extends Error {}
+export class ContentBlocked extends Error {}
 
 /** 内容审核拦截的错误特征 */
 const CONTENT_BLOCKED_PATTERN = /new_sensitive/;
@@ -278,6 +278,7 @@ function blockedFallback(c: Candidate, blockedTotal: Set<number>): ParsedBatch {
   }
   const label: Label = c.ruleHint === 'heading' ? { id: c.id, type: 'chapter' }
     : c.ruleHint === 'volume' ? { id: c.id, type: 'volume' }
+    : c.ruleHint === 'ai_pattern' ? { id: c.id, type: c.patternRole === 'volume' ? 'volume' : c.patternRole === 'part' ? 'part' : 'chapter' }
     : { id: c.id, type: 'noise', noiseKind: 'text' };
   return { labels: [label], notes: [], repaired: 0, blocked: [c.id] };
 }
@@ -327,4 +328,12 @@ export async function judgeCandidates(
   const firstReal = labels.find(l => l.type !== 'noise');
   if (firstReal && firstReal.type === 'duplicate') throw new Error('AI 判定失败：第一个有效标签不能是 duplicate');
   return { labels, notes, batches: total };
+}
+
+/** AI 认出的写法带行内卷名时：章标签没有 volumeTitle 就补上（AI 已给的不覆盖，非章不补） */
+export function fillPatternVolumes(candidates: Candidate[], labels: Label[]): void {
+  candidates.forEach((c, i) => {
+    const l = labels[i];
+    if (c.patternVol && l && l.type === 'chapter' && !l.volumeTitle) l.volumeTitle = c.patternVol;
+  });
 }

@@ -125,7 +125,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 // 线条图标与 stock-agent 一致（Tabler Icons，按需打包）
-import { IconBook, IconBook2, IconBookmarks, IconBooks, IconBrandGithub, IconCode, IconDeviceMobileDown, IconDeviceTablet, IconDots, IconHistory, IconKey, IconLogout, IconMessageCircle, IconNotebook, IconPlugConnected, IconSettings2, IconWorldDownload } from '@tabler/icons-vue'
+import { IconBook, IconBook2, IconBookmarks, IconBooks, IconBrandGithub, IconCode, IconDeviceMobileDown, IconDeviceTablet, IconDots, IconDownload, IconHistory, IconKey, IconLogout, IconMessageCircle, IconNotebook, IconPlugConnected, IconSettings2, IconWorldDownload } from '@tabler/icons-vue'
 import { FEEDBACK_URL, GUIDES_URL, ISSUE_URL, SITE_SLOW_NOTE } from '@/utils/links'
 import { settingsApi } from '@/api/settings'
 import { authApi } from '@/api/auth'
@@ -214,6 +214,7 @@ const navItems = [
   { path: '/shelf', label: '书架', icon: IconBookmarks },
   { path: '/history', label: '历史', icon: IconHistory },
   { path: '/notes', label: '笔记', icon: IconNotebook },
+  { path: '/offline', label: '离线下载', icon: IconDownload },
   ...(authStore.isAdmin ? [
     { path: '/opds-sources', label: '外部书源', icon: IconWorldDownload },
     { path: '/settings', label: '设置', icon: IconSettings2 },

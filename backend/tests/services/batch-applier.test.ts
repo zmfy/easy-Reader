@@ -21,7 +21,7 @@ function setup(): void {
       duplicate_of TEXT, series_id TEXT, chapter_count INTEGER, fingerprint TEXT,
       first_chapter_hash TEXT, encoding_detected TEXT, manually_edited_fields TEXT,
       imported_at DATETIME DEFAULT CURRENT_TIMESTAMP, is_finished INTEGER DEFAULT 0,
-      file_mtime REAL, fingerprint_version INTEGER, health_check_version INTEGER, damage_reason TEXT
+      file_mtime REAL, fingerprint_version INTEGER, health_check_version INTEGER, damage_reason TEXT, toc_suspect TEXT, toc_check_version INTEGER
     );
     CREATE TABLE scan_skipped_files (file_path TEXT PRIMARY KEY, file_size INTEGER NOT NULL, file_mtime REAL, skipped_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE series (id TEXT PRIMARY KEY, name TEXT NOT NULL, summary TEXT, cover_url TEXT, author TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
@@ -149,6 +149,17 @@ describe('applyBatch', () => {
     applyBatch(batchId2, 'admin1', db);
     const row2 = db.prepare('SELECT author FROM books WHERE file_path = ?').get('/author-preserve') as { author: string };
     expect(row2.author).toBe('旧');
+  });
+
+  it('同路径重新导入（UPDATE）清掉 toc_suspect 与 toc_check_version', () => {
+    db.prepare(`INSERT INTO books (id, title, file_path, file_format, file_size, status, toc_suspect, toc_check_version) VALUES ('toc1', '书', '/toc-reset', 'txt', 50, 'normal', '只切出 3 章', 1)`).run();
+    const batchId = makeBatch([
+      { type: 'new', payload: { file_path: '/toc-reset', title: '书', file_format: 'txt', file_size: 80, status: 'normal' } },
+    ]);
+    applyBatch(batchId, 'admin1', db);
+    const row = db.prepare('SELECT toc_suspect, toc_check_version FROM books WHERE file_path = ?').get('/toc-reset') as { toc_suspect: string | null; toc_check_version: number | null };
+    expect(row.toc_suspect).toBeNull();
+    expect(row.toc_check_version).toBeNull();
   });
 
   it('records manual_overrides for rejected duplicate members', () => {

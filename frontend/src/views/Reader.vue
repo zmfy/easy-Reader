@@ -101,6 +101,13 @@
           </el-tooltip>
         </aside>
 
+        <!-- ── 离线提示：被整理版取代 / 已不在书库 / 已下载的书有更新 / 本章未缓存 ── -->
+        <div v-if="offlineNoticeText" class="note note--warning offline-notice" role="status" @click.stop>
+          <span>{{ offlineNoticeText }}</span>
+          <el-button v-if="reader.offlineNotice.value?.kind === 'replaced' && reader.offlineNotice.value.replacedBy" link type="primary" @click="router.push(`/reader/${reader.offlineNotice.value.replacedBy}`)">打开新版</el-button>
+          <el-button v-else-if="reader.offlineNotice.value?.kind === 'chapter-missing'" link type="primary" @click="openToc('toc')">目录</el-button>
+        </div>
+
         <!-- ── 读取失败（如文件损坏）：显示后端给出的原因 ── -->
         <div v-if="reader.loadError.value" class="reader-load-error">
           <IconAlertTriangle :size="28" :stroke-width="1.75" />
@@ -563,6 +570,7 @@ import { buildTocTree, visibleTocRows, flatTocRows, tocAncestors } from '@/utils
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useReader, errorMessage } from '@/composables/useReader'
+import { serverUnreachable } from '@/utils/network-status'
 import { useReaderStore } from '@/stores/reader'
 import { readerApi } from '@/api/reader'
 import type { PDFDocumentProxy } from '@/utils/pdf'
@@ -601,6 +609,24 @@ function goBack() {
 
 const reader = useReader(bookId)
 const loading = computed(() => reader.loading.value)
+
+// 离线：连不上服务器，或本次是用本机目录打开的
+const offline = computed(() => serverUnreachable.value || reader.isOfflineMode.value)
+/** 需要服务器的功能（听书、问书、前情提要、加书签、目录整理）：离线时提示并返回 true */
+function blockedOffline(): boolean {
+  if (!offline.value) return false
+  ElMessage.warning('需要联网')
+  return true
+}
+const offlineNoticeText = computed(() => {
+  switch (reader.offlineNotice.value?.kind) {
+    case 'replaced': return '这本书已整理成新版本（新版需要重新下载）'
+    case 'gone': return '这本书已不在书库，本机缓存已删除'
+    case 'outdated': return '书已更新，可在书籍详情重新下载'
+    case 'chapter-missing': return '可以打开目录，选已缓存的章节阅读'
+    default: return ''
+  }
+})
 // 读取目录超过 3 秒：补一句说明，告诉读者是文件大、不是卡住了
 const openingSlow = ref(false)
 let openingSlowTimer: ReturnType<typeof setTimeout> | undefined
@@ -609,7 +635,7 @@ watch(() => reader.chaptersLoading.value, on => {
   openingSlow.value = false
   if (on) openingSlowTimer = setTimeout(() => { openingSlow.value = true }, 3000)
 }, { immediate: true })
-onUnmounted(() => clearTimeout(openingSlowTimer))
+onUnmounted(() => { clearTimeout(openingSlowTimer); reader.dispose() })
 const contentRef = ref<HTMLElement | null>(null)
 const toolbarVisible = ref(true)
 // 墨水屏：纯黑白、关闭动画，点屏幕两侧瞬间翻页。设置 / 目录抽屉 teleport 到 body，所以也给 <html> 加 class
@@ -665,7 +691,15 @@ async function loadBookInfo() {
     bookAuthor.value = b?.author || ''
     bookCover.value = b?.cover_url ? new URL(b.cover_url, location.origin).href : ''
     bookFinished.value = !!b?.is_finished
-  } catch { /* 标题区仅作展示，失败不影响阅读 */ }
+    if (bookTitle.value) reader.setBookMeta({ title: bookTitle.value, author: bookAuthor.value || undefined })
+  } catch {
+    // 标题区仅作展示，失败不影响阅读；离线时用本机记录的书名
+    const meta = await reader.localBookMeta()
+    if (meta && !bookTitle.value) {
+      bookTitle.value = meta.title
+      bookAuthor.value = meta.author || ''
+    }
+  }
 }
 const pdfDoc = shallowRef<PDFDocumentProxy | null>(null)
 const pdfDocFailed = ref(false)
@@ -1403,6 +1437,7 @@ function getWaterfallChapterTop(index: number): number {
 }
 
 async function handleAddBookmark() {
+  if (blockedOffline()) return
   const scrollTop = contentRef.value?.scrollTop || 0
   const offset = readerStore.settings.pageMode === 'waterfall'
     ? getWaterfallChapterTop(reader.currentChapterIndex.value)
@@ -1532,6 +1567,7 @@ async function loadOrganize() {
 }
 
 async function handleRequestOrganize() {
+  if (blockedOffline()) return
   const intro = 'AI 会逐行判断这本书里疑似标题的行，重新整理目录，管理员审核后对所有读者生效。'
     + '整理比较慢：几百章的书几分钟，两三千章的长篇约需 30～60 分钟。整理在后台进行，可以继续阅读或关掉页面。'
   try {
@@ -1634,6 +1670,7 @@ async function fetchRecap(): Promise<{ text: string; range: string }> {
 
 function toggleRecap() {
   if (recapVisible.value) { recapVisible.value = false; return }
+  if (blockedOffline()) return
   // 位置变了就重新回顾
   const pos = currentReadingPosition()
   const key = `${pos.chapterIndex}:${pos.paragraphIndex}`
@@ -1660,6 +1697,7 @@ async function loadRecap() {
 }
 
 function openAsk() {
+  if (!askVisible.value && blockedOffline()) return
   askVisible.value = !askVisible.value
 }
 
@@ -1779,7 +1817,7 @@ const listenStatus = computed(() => {
 
 function toggleListen() {
   if (listenActive.value) listen.stop()
-  else listen.start()
+  else if (!blockedOffline()) listen.start()
 }
 
 // 章节翻页模式下手动换章：从新章节开头接着念（听书自己换章时跳过）
@@ -3051,6 +3089,14 @@ onUnmounted(() => {
 }
 .reader-load-error svg { color: var(--danger); }
 .reader-load-error p { margin: 0; max-width: 520px; }
+/* 离线提示条：外观沿用全局 .note--warning，只补排版 */
+.offline-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 24px;
+}
 
 /* ── PDF viewer ── */
 .pdf-topbar {

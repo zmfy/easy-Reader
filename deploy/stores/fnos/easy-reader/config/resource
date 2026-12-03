@@ -1,0 +1,25 @@
+{
+    "port-config": {
+        "protocol-file": "EasyReader.sc"
+    },
+    "data-share": {
+        "shares": [
+            {
+                "name": "EasyReader",
+                "permission": {
+                    "rw": [
+                        "easy-reader"
+                    ]
+                }
+            }
+        ]
+    },
+    "docker-project": {
+        "projects": [
+            {
+                "name": "easy-reader",
+                "path": "docker"
+            }
+        ]
+    }
+}

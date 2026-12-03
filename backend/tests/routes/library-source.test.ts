@@ -76,3 +76,30 @@ describe('书库来源筛选', () => {
     expect((await get('/sources', 'admin')).status).not.toBe(200);
   });
 });
+
+describe('目录可能没切好（toc_suspect）', () => {
+  beforeEach(() => {
+    db.prepare("DELETE FROM books WHERE id LIKE 'ls-t%'").run();
+    const ins = db.prepare("INSERT INTO books (id, title, file_path, file_format, file_size, toc_suspect, organized_from) VALUES (?, ?, ?, 'txt', 1, ?, ?)");
+    ins.run('ls-t1', 't1', '/t1.txt', '整本没有识别出章节，按长度分成了 3 段', null);
+    ins.run('ls-t2', 't2', '/t2.txt', '有一章占全书 60%', null);
+    ins.run('ls-t3', 't3', '/t3.txt', null, null);
+    ins.run('ls-t2o', 't2-org', '/t2o.txt', null, 'ls-t2');
+  });
+  const tIds = async (url: string) => (await ids(url, 'admin')).filter(i => i.startsWith('ls-t'));
+
+  it('status=problems / toc_suspect 含可疑书；有整理版的原书不含', async () => {
+    expect(await tIds('?pageSize=100&status=problems')).toEqual(['ls-t1']);
+    expect(await tIds('?pageSize=100&status=toc_suspect')).toEqual(['ls-t1']);
+  });
+
+  it('非管理员列表 / 详情不返回 toc_suspect，管理员能看到', async () => {
+    const list = (await (await get('?pageSize=100', 'user')).json()).data as Array<Record<string, unknown>>;
+    expect(list.find(b => b.id === 'ls-t1')).toBeDefined();
+    expect(list.every(b => !('toc_suspect' in b))).toBe(true);
+    const detail = (await (await get('/ls-t1', 'user')).json()).data;
+    expect('toc_suspect' in detail).toBe(false);
+    expect((await (await get('/ls-t1', 'admin')).json()).data.toc_suspect).toMatch(/^整本没有/);
+    expect((await (await get('/ls-t2', 'admin')).json()).data.toc_suspect).toBeNull();
+  });
+});

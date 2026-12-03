@@ -1,0 +1,22 @@
+# 简单书房 easy-Reader（fnOS 应用中心）
+# 端口来自 manifest 的 service_port；书库目录由安装向导写入同目录的 .env（BOOKS_DIR）
+services:
+  easy-reader:
+    image: dls7788/easy-reader:1.10.3
+    container_name: easy-reader
+    restart: unless-stopped
+    ports:
+      - "${TRIM_SERVICE_PORT:-8380}:3000"
+    volumes:
+      - ${BOOKS_DIR:-${TRIM_PKGVAR:?}/books}:/app/books
+      - ${TRIM_PKGVAR:?}/data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s

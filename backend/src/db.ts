@@ -375,6 +375,8 @@ function initSchema(): void {
   try { database.exec('ALTER TABLE opds_sources ADD COLUMN is_lan INTEGER'); } catch { /* column exists */ }
   try { database.exec('ALTER TABLE books ADD COLUMN import_source_id TEXT'); } catch { /* column exists */ }
   try { database.exec('ALTER TABLE books ADD COLUMN import_source_name TEXT'); } catch { /* column exists */ }
+  try { database.exec('ALTER TABLE books ADD COLUMN toc_suspect TEXT'); } catch { /* column exists */ }
+  try { database.exec('ALTER TABLE books ADD COLUMN toc_check_version INTEGER'); } catch { /* column exists */ }
   database.exec(`
     CREATE TABLE IF NOT EXISTS txt_organize_jobs (
       id TEXT PRIMARY KEY,

@@ -3,11 +3,42 @@
     <div class="shelf-page">
       <div class="page-header">
         <h1 class="page-title">我的书架</h1>
-        <span class="book-count">{{ items.length }} 本</span>
+        <span class="book-count">{{ offlineMode ? offlineBooks.length : items.length }} 本</span>
       </div>
 
       <div v-if="loading" class="loading-state">
         <el-skeleton v-for="i in 6" :key="i" :rows="2" animated />
+      </div>
+
+      <div v-else-if="offlineMode">
+        <div class="note">没有网络连接，只显示本机已缓存的书</div>
+        <div v-if="offlineBooks.length === 0" class="empty-state">
+          <div class="empty-title">本机还没有缓存的书</div>
+          <div class="empty-desc">联网后读过的书会自动缓存在本机</div>
+        </div>
+        <div class="section">
+          <h2 class="section-title">本机离线的书</h2>
+          <div class="all-books">
+            <div
+              v-for="b in offlineBooks"
+              :key="b.bookId"
+              class="book-row"
+              :title="`继续阅读《${b.title}》`"
+              tabindex="0"
+              role="button"
+              @click="router.push(`/reader/${b.bookId}`)"
+              @keydown.enter.self="router.push(`/reader/${b.bookId}`)"
+            >
+              <div class="row-cover">
+                <div class="row-cover-placeholder">{{ b.format?.toUpperCase() }}</div>
+              </div>
+              <div class="row-info">
+                <div class="row-title">{{ b.title }}</div>
+                <div class="row-author">{{ b.author || '未知作者' }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div v-else-if="items.length === 0" class="empty-state">
@@ -68,7 +99,10 @@
               </div>
               <div class="row-info">
                 <div class="row-title">{{ titleOf(item) }}</div>
-                <div class="row-author">{{ item.author || '未知作者' }}</div>
+                <div class="row-author">
+                  {{ item.author || '未知作者' }}
+                  <span v-if="offlineIds.has(item.book_id)" class="tag offline">可离线</span>
+                </div>
                 <div class="row-progress">{{ progressText(item) }}</div>
               </div>
               <el-dropdown trigger="click" @command="(cmd: string) => onRowCommand(cmd, item)">
@@ -97,10 +131,16 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import { shelfApi } from '@/api/shelf'
 import type { ShelfItem } from '@/types'
+import { listBooks, isReadableOffline, type OfflineBook } from '@/offline/db'
+import { isOfflineLike } from '@/offline/errors'
 
 const router = useRouter()
 const items = ref<ShelfItem[]>([])
 const loading = ref(false)
+const offlineMode = ref(false)
+const offlineBooks = ref<OfflineBook[]>([])
+// 本机能离线读的书：full 已下载完成，或 auto 已缓存章节
+const offlineIds = ref<Set<string>>(new Set())
 
 const recentItems = computed(() =>
   items.value
@@ -140,6 +180,12 @@ async function fetchShelf() {
   try {
     const resp = await shelfApi.list()
     items.value = resp.data.data || []
+    const local = await listBooks().catch(() => [] as OfflineBook[])
+    offlineIds.value = new Set(local.filter(isReadableOffline).map(b => b.bookId))
+  } catch (err) {
+    if (!isOfflineLike(err)) throw err
+    offlineMode.value = true
+    offlineBooks.value = (await listBooks().catch(() => [] as OfflineBook[])).filter(isReadableOffline)
   } finally {
     loading.value = false
   }
@@ -357,6 +403,17 @@ onMounted(fetchShelf)
 .row-author {
   font-size: 12px;
   color: var(--text-2);
+}
+
+.tag.offline {
+  margin-left: 6px;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+  line-height: 1.5;
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
 }
 
 .row-progress {

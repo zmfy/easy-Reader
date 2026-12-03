@@ -41,6 +41,8 @@ export interface Book {
   content_mismatch?: string | null
   /** 整理版的原文件在整理之后变过（仅整理版详情返回） */
   organized_stale?: boolean
+  /** 目录可能没切好的原因（仅管理员可见；有整理版时为空） */
+  toc_suspect?: string | null
   /** 整理版指向的原书 id（仅整理版有值） */
   /** 导入自哪个外部书源（书源名快照；本地扫描的书为空）。仅管理员可见 */
   import_source_name?: string | null
@@ -106,6 +108,8 @@ export interface ReadingProgress {
   paragraphIndex?: number
   paragraphOffset?: number
   updated_at?: string
+  /** 服务器记录更新于这次进度之后，本次进度未被采用（离线补传） */
+  stale?: boolean
   /** 上次阅读时间（SQLite UTC 字符串），用于判断是否提示「前情提要」 */
   updatedAt?: string | null
 }
@@ -274,7 +278,7 @@ export interface OrganizeJob {
   book_id: string
   requested_by?: string
   status: 'pending' | 'running' | 'review' | 'failed' | 'done' | 'restored'
-  phase: 'candidates' | 'judging' | 'volumes' | 'writing' | null
+  phase: 'patterns' | 'candidates' | 'judging' | 'volumes' | 'writing' | null
   batches_done: number
   batches_total: number
   candidate_count: number
