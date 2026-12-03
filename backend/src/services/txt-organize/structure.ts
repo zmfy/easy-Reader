@@ -191,6 +191,8 @@ interface GroupEntry {
   /** 对应（推断出的部 / 卷：触发它的）候选行下标 */
   idx: number;
   synthetic: boolean;
+  /** 卷标题就是 AI 认出的行内卷名（如「上卷」），统一卷标题样式时原样保留 */
+  verbatim?: boolean;
 }
 
 /**
@@ -280,7 +282,7 @@ function inferGroups(candidates: Candidate[], labels: Label[], dropLines: Set<nu
       curVolume = null;
       curVolumeName = vtName;
       aiVolumes.push(volumeTitle);
-      entries.push({ type: 'volume', title: volumeTitle, idx: i, synthetic: true });
+      entries.push({ type: 'volume', title: volumeTitle, idx: i, synthetic: true, ...(c.patternVol === volumeTitle ? { verbatim: true } : {}) });
     }
     // AI 认出的写法带行内卷名（「上卷 第一回…」）且与当前卷一致：章标题去掉这段卷名前缀
     const volumePrefix = c.patternVol && namesMatch(volumeNameKey(c.patternVol), curVolumeName) ? c.patternVol : undefined;
@@ -320,7 +322,7 @@ function unifyVolumeTitles(entries: GroupEntry[]): GroupEntry[] {
   let prevNo = 0;
   return entries.map(e => {
     if (e.type === 'part') prevNo = 0;
-    if (e.type !== 'volume') return e;
+    if (e.type !== 'volume' || e.verbatim) return e;
     const m = e.title.match(VOLUME_START_RE);
     const parsed = m ? numValue(m[1]) : NaN;
     if (Number.isNaN(parsed) && (m || !e.synthetic)) return e;
@@ -371,6 +373,7 @@ function planGroups(candidates: Candidate[], labels: Label[], plan: PlanGroup[])
   const entries: GroupEntry[] = [];
   let partCount = 0;
   let volumeNo = 0;
+  let curVolumeName = '';
   candidates.forEach((c, i) => {
     const l = labels[i];
     if (!isStructural(l)) return;
@@ -379,6 +382,7 @@ function planGroups(candidates: Candidate[], labels: Label[], plan: PlanGroup[])
     if (partStarts.has(i)) {
       partCount++;
       volumeNo = 0;
+      curVolumeName = '';
       // 独立部行用原文标题；合成部（如合并行「第一部第一卷《精绝古城》」）取行首「第X部」，没有时按序编号
       const title = l.type === 'part' ? displayTitle(text, {}) : pm ? pm[0].replace(/\s+/g, '') : `第${chineseNumeral(partCount)}部`;
       entries.push({ type: 'part', title, idx: i, synthetic: l.type !== 'part' });
@@ -386,13 +390,21 @@ function planGroups(candidates: Candidate[], labels: Label[], plan: PlanGroup[])
     const volume = volumeAt.get(i);
     if (volume) {
       volumeNo++;
-      entries.push({ type: 'volume', title: formatVolumeTitle(volumeNo, volume.name), idx: i, synthetic: l.type !== 'volume' });
+      curVolumeName = volumeNameKey(volume.name);
+      // 卷名就是这些章行内带的卷名（AI 认出的写法）：卷标题原样用卷名
+      const verbatim = !!c.patternVol && namesMatch(volumeNameKey(c.patternVol), curVolumeName);
+      entries.push({
+        type: 'volume', title: verbatim ? volume.name : formatVolumeTitle(volumeNo, volume.name), idx: i,
+        synthetic: l.type !== 'volume', ...(verbatim ? { verbatim: true } : {}),
+      });
     }
     if (l.type === 'chapter') {
       const vm = text.match(VOLUME_PREFIX_RE);
+      // AI 认出的行内卷名与所在卷同名时，也去掉这段前缀
+      const patPrefix = c.patternVol && namesMatch(volumeNameKey(c.patternVol), curVolumeName) ? c.patternVol : undefined;
       entries.push({
         type: 'chapter',
-        title: displayTitle(text, { partPrefix: pm ? pm[0] : undefined, volumePrefix: vm ? vm[1].trim() : undefined }),
+        title: displayTitle(text, { partPrefix: pm ? pm[0] : undefined, volumePrefix: vm ? vm[1].trim() : patPrefix }),
         idx: i,
         synthetic: false,
       });

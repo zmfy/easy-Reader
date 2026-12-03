@@ -15,6 +15,7 @@ let mockAiConfigured = true;
 let mockFail = false;
 let mockChatCalls = 0;
 let mockVolumeFail = false;
+let mockSummaryThrow = false;
 // 认标题写法的回复（默认不给写法）；不计入 mockChatCalls
 let mockPatternReply = JSON.stringify({ patterns: [] });
 jest.mock('../../../src/ai/ai-manager', () => ({
@@ -38,6 +39,17 @@ jest.mock('../../../src/ai/ai-manager', () => ({
     },
   },
 }));
+
+jest.mock('../../../src/services/txt-organize/patterns/summary', () => {
+  const actual = jest.requireActual('../../../src/services/txt-organize/patterns/summary');
+  return {
+    ...actual,
+    buildPatternSummary: (...args: unknown[]) => {
+      if (mockSummaryThrow) return Promise.reject(new Error('摘要出错'));
+      return actual.buildPatternSummary(...args);
+    },
+  };
+});
 
 // 写出阶段强制失败（封面已复制之后的失败）；mockTouchSource：写出之后改动原文件
 let mockWriteFail = false;
@@ -142,6 +154,7 @@ beforeEach(() => {
   mockFail = false;
   mockChatCalls = 0;
   mockVolumeFail = false;
+  mockSummaryThrow = false;
   mockPatternReply = JSON.stringify({ patterns: [] });
   mockWriteFail = false;
   mockTouchSource = false;
@@ -167,7 +180,7 @@ it('成功：生成 pending_review 的整理版、organize 批次和审核项，
   expect(done).toMatchObject({
     id: created.id, status: 'review', batches_done: 1, batches_total: 1, candidate_count: 4, error: null,
   });
-  expect(done.notes).toEqual(['AI 判断现有规则已够，未新增标题写法', '第二章疑似缺字', '全书定卷：AI 判断全书不分卷']);
+  expect(done.notes).toEqual(['第二章疑似缺字', '全书定卷：AI 判断全书不分卷']);
   expect(getJob(created.id)).toMatchObject({ src_size: fs.statSync(src).size, src_mtime: fs.statSync(src).mtimeMs });
   expect(done.finished_at).toBeTruthy();
 
@@ -210,7 +223,7 @@ it('成功：生成 pending_review 的整理版、organize 批次和审核项，
       book_id: org.id, title: '测试书（整理版）', file_path: org.file_path, chapter_count: 4,
       toc: [{ title: '前言', level: 0 }, { title: '第一章 开端', level: 0 }, { title: '第二章 发展', level: 0 }, { title: '第三章 结局', level: 0 }],
     },
-    notes: ['AI 判断现有规则已够，未新增标题写法', '第二章疑似缺字', '全书定卷：AI 判断全书不分卷'],
+    notes: ['第二章疑似缺字', '全书定卷：AI 判断全书不分卷'],
     batches: 1,
     candidate_count: 4,
     requested_by: { user_id: 'u-reader', username: 'reader' },
@@ -463,8 +476,8 @@ it('认写法后行内卷名进入分组：上卷(3) / 下卷(2)，章标题去�
   const item = db.prepare('SELECT payload FROM scan_batch_items WHERE batch_id = ?').get(batch.id) as { payload: string };
   const toc = JSON.parse(item.payload).organized.toc as Array<{ title: string; level: number }>;
   expect(toc.map(t => `${t.level}:${t.title}`)).toEqual([
-    '0:前言', '0:第一卷 上卷', '1:第一回 灵根育孕源流出', '1:第二回 悟彻菩提真妙理', '1:第三回 四海千山皆拱伏',
-    '0:第二卷 下卷', '1:第四回 官封弼马心何足', '1:第五回 乱蟠桃大圣偷丹',
+    '0:前言', '0:上卷', '1:第一回 灵根育孕源流出', '1:第二回 悟彻菩提真妙理', '1:第三回 四海千山皆拱伏',
+    '0:下卷', '1:第四回 官封弼马心何足', '1:第五回 乱蟠桃大圣偷丹',
   ]);
   expect(org.id).toBe(done.result_book_id);
 });
@@ -475,4 +488,12 @@ it('认写法 AI 返回非法内容 → 任务照常完成，notes 含「未采�
   const created = job.requestOrganize('b-badpat', ADMIN);
   await waitStatus(created.id, 'review');
   expect(job.getActiveOrganizeJob('b-badpat')!.notes.some(n => n.includes('未采用 AI 识别的标题写法'))).toBe(true);
+});
+
+it('认写法步骤内部抛错（摘要出错）→ 任务照常完成，notes 记未采用原因', async () => {
+  addBook('b-sumthrow');
+  mockSummaryThrow = true;
+  const created = job.requestOrganize('b-sumthrow', ADMIN);
+  await waitStatus(created.id, 'review');
+  expect(job.getActiveOrganizeJob('b-sumthrow')!.notes).toContain('未采用 AI 识别的标题写法：摘要出错');
 });

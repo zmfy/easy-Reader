@@ -148,8 +148,6 @@ export async function learnHeadingPatterns(
     notes.push(`未采用 AI 识别的标题写法：${failNote}`);
   } else if (problems.length > 0) {
     notes.push(`未采用 AI 识别的标题写法：${problems.slice(0, 3).join('；')}`);
-  } else {
-    notes.push('AI 判断现有规则已够，未新增标题写法');
   }
   return { accepted, notes };
 }

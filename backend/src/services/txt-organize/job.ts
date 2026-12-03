@@ -268,13 +268,18 @@ async function runJob(job: { id: string; book_id: string; requested_by: string; 
   const originalToc = (await parser.getChapters()).map(c => ({ title: c.title, level: c.level ?? 0 }));
   // 0. AI 先认这本书的标题写法（只补候选行，不动规则已有的；失败不影响任务，原因记 notes）
   const ruleScan = await collectCandidates(srcPath, parser);
-  const index = await buildLineIndex(srcPath);
-  const summary = await buildPatternSummary(index, parser, { title: book.title, author: book.author, fileSize: stat.size });
-  const learned = await learnHeadingPatterns({
-    index, summary, book: { title: book.title, author: book.author },
-    existingLineNos: new Set(ruleScan.candidates.map(c => c.lineNo)),
-    restartLineNos: ruleScan.candidates.filter(c => c.ruleHint === 'volume').map(c => c.lineNo),
-  }, db);
+  let learned: Awaited<ReturnType<typeof learnHeadingPatterns>>;
+  try {
+    const index = await buildLineIndex(srcPath);
+    const summary = await buildPatternSummary(index, parser, { title: book.title, author: book.author, fileSize: stat.size });
+    learned = await learnHeadingPatterns({
+      index, summary, book: { title: book.title, author: book.author },
+      existingLineNos: new Set(ruleScan.candidates.map(c => c.lineNo)),
+      restartLineNos: ruleScan.candidates.filter(c => c.ruleHint === 'volume').map(c => c.lineNo),
+    }, db);
+  } catch (err) {
+    learned = { accepted: [], notes: [`未采用 AI 识别的标题写法：${(err instanceof Error && err.message) || String(err)}`] };
+  }
   setPhase.run('candidates', job.id);
   const { candidates, addedByPattern } = await collectCandidates(srcPath, parser, learned.accepted);
   db.prepare('UPDATE txt_organize_jobs SET candidate_count = ?, phase = ? WHERE id = ?').run(candidates.length, 'judging', job.id);
