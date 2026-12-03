@@ -1,0 +1,28 @@
+# 简单书房 easy-Reader：给各应用商店用的标准 compose（固定版本号）
+# 发版时把下面的版本号改成新版本（app-meta.yml 里的 version 同步改）
+services:
+  easy-reader:
+    image: dls7788/easy-reader:1.10.3
+    container_name: easy-reader
+    restart: unless-stopped
+    ports:
+      - "8080:3000"     # Web 界面
+      # - "8443:3443"   # HTTPS（可选）：在设置页打开「启用 HTTPS」并放入自己的证书后使用
+    volumes:
+      - ./books:/app/books   # 书库目录（txt / epub / pdf / umd），需要可写：扫描时会把 GBK 等编码的 TXT 转为 UTF-8
+      - ./data:/app/data     # 数据库、封面、听书缓存、登录密钥；升级和迁移时保留这个目录
+    environment:
+      - TZ=Asia/Shanghai
+      # 以下都是可选项：
+      # - JWT_SECRET=        # 不设置时首次启动自动生成并保存在 /app/data
+      # - TRUST_PROXY=1      # 经反向代理访问时设置
+      # - USAGE_STATS=off    # 关闭匿名使用统计
+    # 使用宿主机上的 Ollama 时需要（Base URL 填 http://host.docker.internal:11434）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
