@@ -25,7 +25,7 @@
         class="audit-alert"
       >
         <template #title>
-          {{ batch?.status === 'discarded' ? '已废弃' : '已执行' }} · {{ formatServerTime(batch?.applied_at) }} by {{ batch?.applied_by }}
+          {{ batch?.status === 'discarded' ? '已废弃' : '已执行' }} · {{ formatServerTime(batch?.applied_at) }} by {{ appliedByLabel }}
         </template>
         <div class="audit-summary">
           {{ ORGANIZE_DECISION_LABELS[organizeSummary.decision] }}
@@ -44,7 +44,7 @@
         class="audit-alert"
       >
         <template #title>
-          应用结果 · {{ formatServerTime(batch?.applied_at) }} by {{ batch?.applied_by }}
+          应用结果 · {{ formatServerTime(batch?.applied_at) }} by {{ appliedByLabel }}
         </template>
         <div class="audit-summary">
           新增 {{ appliedSummary.inserted }} ·
@@ -299,6 +299,14 @@ interface ApplySummary {
 const appliedSummary = computed<ApplySummary | null>(() => {
   if (!batch.value?.apply_summary || isOrganize.value) return null
   try { return JSON.parse(batch.value.apply_summary) as ApplySummary } catch { return null }
+})
+
+// applied_by 是用户 ID，显示用户名；扫描后自动应用记为 system-auto；用户已删除时退回显示 ID
+const appliedByLabel = computed(() => {
+  const b = batch.value
+  if (!b?.applied_by) return ''
+  if (b.applied_by_name) return b.applied_by_name
+  return b.applied_by === 'system-auto' ? '系统自动' : b.applied_by
 })
 
 // 整理审核批次（kind='organize'）：一条 organized_duplicate，决定存在 admin_payload.decision

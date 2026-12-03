@@ -199,6 +199,7 @@ export interface ScanBatch {
   created_at: string;
   applied_at?: string | null;
   applied_by?: string | null;
+  applied_by_name?: string | null; // 详情接口：应用人的用户名
   apply_summary?: string | null;  // JSON of ApplyResult (audit trail)
   part_index?: number | null;     // 同一次扫描拆成多批时：第几批 / 共几批
   part_count?: number | null;

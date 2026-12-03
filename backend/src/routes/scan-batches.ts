@@ -47,7 +47,10 @@ router.get('/', authMiddleware, adminMiddleware, (req: Request, res: Response) =
 
 router.get('/:id', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
   const db = getDb();
-  const batch = db.prepare('SELECT * FROM scan_batches WHERE id = ?').get(req.params.id) as ScanBatch | undefined;
+  // applied_by 存的是用户 ID：带上用户名供页面显示（自动应用 system-auto / 用户已删除时为 null）
+  const batch = db.prepare(
+    'SELECT b.*, u.username AS applied_by_name FROM scan_batches b LEFT JOIN users u ON u.id = b.applied_by WHERE b.id = ?'
+  ).get(req.params.id) as ScanBatch | undefined;
   if (!batch) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '批次不存在'); return; }
   const items = db.prepare(
     'SELECT * FROM scan_batch_items WHERE batch_id = ? ORDER BY type, id'
