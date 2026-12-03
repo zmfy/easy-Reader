@@ -10,6 +10,19 @@
 
 **前提**：模板里的图标、截图引用的是本仓库 `main` 分支的 raw 链接（`deploy/stores/common/...`），**先把 `deploy/stores/` 推到 GitHub** 再去提交。
 
+## 发版时
+
+CHANGELOG 写好新版本的节之后，运行：
+
+```bash
+bash deploy/stores/bump.sh X.Y.Z          # 加 --build 顺便打飞牛 fpk
+```
+
+它会一次改好 `common/`、CasaOS compose（镜像、`version`、`update_at`、中英文 `release_notes`）、飞牛 manifest（`version`、`changelog`）和飞牛 compose 的镜像 tag，可以重复运行。商店里显示的更新说明写在 `release-notes/X.Y.Z.md`（`zh:`、`en:` 下各几条短句）；没有这个文件时，中文从 CHANGELOG 自动摘要、英文只放更新日志链接，脚本会提示补写。
+
+改完以后还要手动做的：CasaOS 推 fork 提 PR（见下），飞牛到开发者平台上传 fpk。Unraid、fnos-apps 社区商店不用管。
+
+
 ---
 
 ## Unraid
@@ -37,7 +50,7 @@
 - `x-casaos.id` 用官网域名反写：`uk.ucool.easyreader`。
 - 图标、截图的链接写的是官方仓库的 jsDelivr 地址（`IceWhaleTech/CasaOS-AppStore@main/Apps/EasyReader/...`），合并之前打不开是正常的，官方的应用都这么写。
 - 书库目录：`/DATA/Media/Books`；数据目录：`/DATA/AppData/$AppID/data`。
-- 镜像是**固定版本**（当前 `1.11.0`），商店靠 `version` 判断升级 → **每次发版要提 PR 更新** `image`、`version`、`update_at`、`release_notes`。
+- 镜像是**固定版本**，商店靠 `version` 判断升级 → **每次发版要提 PR**：`bump.sh` 改好本目录的 compose 后，在 `~/projects/CasaOS-AppStore` 从 `upstream/main` 新建分支，把 `Apps/EasyReader/docker-compose.yml` 拷过去，推 fork 后提 PR。
 
 ## 飞牛 fnOS
 
@@ -56,7 +69,7 @@
 - `wizard/install`：安装向导（默认账号提示 + 书库目录）。没有做「卸载时清除数据」：容器以 root 写文件，应用用户删不掉，保持系统默认（卸载保留数据）。
 - 图标：`ICON.PNG` 64、`ICON_256.PNG` 256，官方要求正方形直角，由 `common/icons/icon-maskable-512.png` 裁切缩放。
 
-**发版时**：改 `fnos/easy-reader/manifest` 的 `version`、`changelog` 和 compose 的镜像 tag（build.sh 会检查两者一致）→ 重新 build → 到开发者平台上传新包。社区商店的 CI 自动跟上游 release（只认 `vX.Y.Z`，不认 `study-v*`），不用管。
+**发版时**：`bump.sh X.Y.Z --build` 改好版本号、更新说明并出包（build.sh 会检查 manifest 和镜像 tag 一致）→ 到开发者平台上传新包。社区商店的 CI 自动跟上游 release（只认 `vX.Y.Z`，不认 `study-v*`），不用管。
 
 **投稿前还差**：
 
