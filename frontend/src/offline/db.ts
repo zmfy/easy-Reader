@@ -14,6 +14,8 @@ export interface OfflineBook {
   mode: 'auto' | 'full'
   fullStatus?: 'downloading' | 'paused' | 'done' | 'outdated'
   lastReadAt: number
+  /** 本机最后阅读位置（outbox 补传成功后被删，离线打开时靠它恢复位置） */
+  lastProgress?: Omit<OutboxEntry, 'bookId'>
 }
 
 export interface OutboxEntry {
@@ -96,6 +98,17 @@ export async function getBook(bookId: string): Promise<OfflineBook | undefined> 
 export async function putBook(book: OfflineBook): Promise<void> {
   const db = await openOfflineDb()
   if (db) await db.put('books', book)
+}
+
+// 只改部分字段：与 putChapter 同在事务内读改写，避免覆盖并发写入的 bytes / downloadedChapters
+export async function patchBook(bookId: string, patch: Partial<Omit<OfflineBook, 'bookId'>>): Promise<boolean> {
+  const db = await openOfflineDb()
+  if (!db) return false
+  const tx = db.transaction('books', 'readwrite')
+  const cur = await tx.store.get(bookId)
+  if (cur) await tx.store.put({ ...cur, ...patch })
+  await tx.done
+  return !!cur
 }
 
 export async function listBooks(): Promise<OfflineBook[]> {

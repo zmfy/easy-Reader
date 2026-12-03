@@ -7,7 +7,7 @@ export const readerApi = {
     http.get<ApiResponse<{ bookId: string } | null>>('/reader/last-read'),
 
   getChapters: (bookId: string) =>
-    http.get<ApiResponse<{ chapters: Chapter[]; format: string; pdfUsePlugin?: boolean }>>(`/reader/${bookId}/chapters`),
+    http.get<ApiResponse<{ chapters: Chapter[]; format: string; pdfUsePlugin?: boolean; version?: string }>>(`/reader/${bookId}/chapters`),
 
   getRaw: (bookId: string) =>
     http.get(`/reader/${bookId}/raw`, { responseType: 'arraybuffer' }),

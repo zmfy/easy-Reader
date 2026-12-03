@@ -1,11 +1,29 @@
-import { ref, computed } from 'vue'
+import { ref, computed, toRaw } from 'vue'
 import { readerApi } from '@/api/reader'
 import type { Chapter, Bookmark, ReadingProgress, ReadingAnchor } from '@/types'
 import { ElMessage } from 'element-plus'
+import {
+  getBook, putBook, patchBook, getChapter, putChapter, deleteBookData, evictAutoBooks,
+  listOutbox, putBookmarksSnapshot, getBookmarksSnapshot, type OfflineBook,
+} from '@/offline/db'
+import { saveProgressWithOutbox, flushOutbox, type SaveResult } from '@/offline/outbox'
+import { bookReplacedBy, isBookGone, isNetworkFailure } from '@/offline/errors'
+import { prefetchAfter } from '@/offline/prefetch'
+import { serverUnreachable } from '@/utils/network-status'
+import { parseServerTime } from '@/utils/time'
+
+/** 离线读不到内容（本机没缓存、又连不上服务器）：message 直接给用户看 */
+export class OfflineReadError extends Error {}
 
 /** 接口错误优先显示后端的 message */
 export function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof OfflineReadError) return err.message
   return (err as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback
+}
+
+export interface OfflineNotice {
+  kind: 'not-downloaded' | 'chapter-missing' | 'replaced' | 'gone' | 'outdated'
+  replacedBy?: string
 }
 
 export function useReader(bookId: string) {
@@ -21,8 +39,56 @@ export function useReader(bookId: string) {
   const pdfUsePlugin = ref(false)
   /** 目录或章节读取失败的原因（优先用后端返回的 message，如「文件不完整或已损坏：…」） */
   const loadError = ref('')
+  /** 离线相关提示（书未下载 / 本章未缓存 / 被整理版取代 / 已不在书库 / 已下载的书有更新） */
+  const offlineNotice = ref<OfflineNotice | null>(null)
+  /** 本次打开用的是本机目录（连不上服务器时回退） */
+  const isOfflineMode = ref(false)
+  /** 书名 / 作者：阅读页另行读取后传进来，写入本机记录供离线列表显示 */
+  let bookMeta: { title: string; author?: string } | null = null
+
+  // PDF 不提供离线：不写本机、不预取
+  const offlineCapable = () => bookFormat.value.toLowerCase() !== 'pdf'
 
   const currentChapter = computed(() => chapters.value[currentChapterIndex.value])
+
+  /** 书被取代 / 已不在书库：删掉本机数据并提示。返回 true 表示已处理 */
+  async function handleBookMissing(err: unknown): Promise<boolean> {
+    const replacedBy = bookReplacedBy(err)
+    if (replacedBy) {
+      await deleteBookData(bookId).catch(() => {})
+      offlineNotice.value = { kind: 'replaced', replacedBy }
+      return true
+    }
+    if (isBookGone(err)) {
+      await deleteBookData(bookId).catch(() => {})
+      offlineNotice.value = { kind: 'gone' }
+      return true
+    }
+    return false
+  }
+
+  /** 联网拿到目录后同步本机记录：version 变了就作废旧章节（已下载的书标为「书已更新」） */
+  async function syncLocalBook(version: string) {
+    const now = Date.now()
+    const old = await getBook(bookId)
+    const base = { chapters: toRaw(chapters.value), totalChapters: chapters.value.length, format: bookFormat.value, lastReadAt: now }
+    if (old && old.version === version) {
+      await patchBook(bookId, { ...base, ...(bookMeta || {}) })
+      if (old.fullStatus === 'outdated') offlineNotice.value = { kind: 'outdated' }
+    } else {
+      if (old) await deleteBookData(bookId)
+      const book: OfflineBook = {
+        bookId, title: bookMeta?.title ?? old?.title ?? '', author: bookMeta?.author ?? old?.author,
+        version, ...base, downloadedChapters: 0, bytes: 0, mode: old?.mode ?? 'auto',
+      }
+      if (old?.mode === 'full') {
+        book.fullStatus = 'outdated'
+        offlineNotice.value = { kind: 'outdated' }
+      }
+      await putBook(book)
+    }
+    await evictAutoBooks()
+  }
 
   /** 返回 false 表示目录读取失败，原因见 loadError */
   async function loadChapters(): Promise<boolean> {
@@ -33,13 +99,58 @@ export function useReader(bookId: string) {
       chapters.value = data?.chapters || []
       bookFormat.value = data?.format || ''
       pdfUsePlugin.value = !!data?.pdfUsePlugin
+      if (offlineCapable()) {
+        // 本机存储出错（隐私模式、空间不足等）不影响在线阅读
+        await syncLocalBook(data?.version || '').catch(err => console.warn('[offline] sync book failed', err))
+      }
       return true
     } catch (err) {
+      if (isNetworkFailure(err)) {
+        const local = await getBook(bookId).catch(() => undefined)
+        if (local) {
+          chapters.value = local.chapters
+          bookFormat.value = local.format
+          pdfUsePlugin.value = false
+          isOfflineMode.value = true
+          if (local.fullStatus === 'outdated') offlineNotice.value = { kind: 'outdated' }
+          return true
+        }
+        offlineNotice.value = { kind: 'not-downloaded' }
+        loadError.value = '这本书还没有下载，需要联网'
+        return false
+      }
+      await handleBookMissing(err)
       loadError.value = errorMessage(err, '无法读取章节')
       return false
     } finally {
       chaptersLoading.value = false
     }
+  }
+
+  /** 本机优先取章：命中直接用；否则请求接口并写入本机 */
+  async function readChapter(index: number): Promise<string> {
+    const local = offlineCapable() ? await getChapter(bookId, index).catch(() => undefined) : undefined
+    if (local !== undefined) return local
+    try {
+      const resp = await readerApi.getChapterContent(bookId, index)
+      const content = resp.data.data?.content || ''
+      if (offlineCapable()) await putChapter(bookId, index, content).catch(err => console.warn('[offline] save chapter failed', err))
+      return content
+    } catch (err) {
+      if (isNetworkFailure(err)) {
+        offlineNotice.value = { kind: 'chapter-missing' }
+        throw new OfflineReadError('本章还没缓存，联网后再看')
+      }
+      await handleBookMissing(err)
+      throw err
+    }
+  }
+
+  function chapterLoaded(index: number) {
+    if (offlineNotice.value?.kind === 'chapter-missing') offlineNotice.value = null
+    if (!offlineCapable() || serverUnreachable.value) return
+    prefetchAfter(bookId, index, chapters.value.length, async i =>
+      (await readerApi.getChapterContent(bookId, i)).data.data?.content || '')
   }
 
   // 章节请求序号：慢网下连续切章时，只采用最后一次请求的结果，避免旧响应覆盖新章节
@@ -50,11 +161,12 @@ export function useReader(bookId: string) {
     const seq = ++chapterRequestSeq
     loading.value = true
     try {
-      const resp = await readerApi.getChapterContent(bookId, index)
+      const content = await readChapter(index)
       if (seq !== chapterRequestSeq) return false
-      currentContent.value = resp.data.data?.content || ''
+      currentContent.value = content
       currentChapterIndex.value = index
       loadError.value = ''
+      chapterLoaded(index)
       return true
     } catch (err) {
       if (seq !== chapterRequestSeq) return false
@@ -65,29 +177,82 @@ export function useReader(bookId: string) {
     }
   }
 
+  type LocalProgress = NonNullable<OfflineBook['lastProgress']>
+  const fromLocal = (p: LocalProgress): ReadingProgress => ({
+    hasProgress: true, chapterIndex: p.chapterIndex, chapterTitle: p.chapterTitle, scrollTop: p.scrollTop,
+    paragraphIndex: p.paragraphIndex, paragraphOffset: p.paragraphOffset, updatedAt: p.readAt,
+  })
+
+  /** 联网取服务器进度，与本机 outbox 比较 readAt 取较新的；离线用 outbox 或本机最后位置 */
   async function loadProgress() {
-    const resp = await readerApi.getProgress(bookId)
-    progress.value = resp.data.data || { chapterIndex: 0, scrollTop: 0 }
+    // 打开阅读器时补传积压的进度（不等结果）
+    flushOutbox().catch(() => {})
+    // 先读 outbox 再请求服务器：补传若在这之后完成，服务器的结果已包含它，不会两头落空
+    const pending = (await listOutbox().catch(() => [])).find(e => e.bookId === bookId)
+    let server: ReadingProgress | null
+    try {
+      server = (await readerApi.getProgress(bookId)).data.data || null
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw err
+      const last = pending ?? (await getBook(bookId).catch(() => undefined))?.lastProgress
+      progress.value = last ? fromLocal(last) : { chapterIndex: 0, scrollTop: 0 }
+      currentChapterIndex.value = progress.value.chapterIndex
+      return
+    }
+    const serverTime = server?.hasProgress === false ? null : parseServerTime(server?.updatedAt)
+    const pendingTime = parseServerTime(pending?.readAt)
+    const useLocal = pending && pendingTime && (!serverTime || pendingTime.getTime() > serverTime.getTime())
+    progress.value = useLocal ? fromLocal(pending) : (server || { chapterIndex: 0, scrollTop: 0 })
     currentChapterIndex.value = progress.value.chapterIndex
   }
 
+  async function handleSaveResult(result: SaveResult) {
+    if (result === 'gone') offlineNotice.value = { kind: 'gone' }
+    else if (result === 'replaced') {
+      // 保存进度的响应里没带新书 id：再问一次目录接口拿 replacedBy
+      const replacedBy = await readerApi.getChapters(bookId).then(() => null, err => bookReplacedBy(err))
+      offlineNotice.value = { kind: 'replaced', replacedBy: replacedBy || undefined }
+    }
+  }
+
+  /** 进度一律先存本机 outbox 再发请求（断网不丢），同时记为本机最后位置 */
+  async function persistProgress(chapterIndex: number, scrollTop: number, anchor: ReadingAnchor, onHide = false) {
+    const p = {
+      chapterIndex, chapterTitle: chapters.value[chapterIndex]?.title || '', scrollTop,
+      paragraphIndex: anchor.paragraphIndex, paragraphOffset: anchor.paragraphOffset,
+    }
+    if (offlineCapable()) patchBook(bookId, { lastProgress: { ...p, readAt: new Date().toISOString() } }).catch(() => {})
+    const result = await saveProgressWithOutbox(bookId, p, { onHide })
+    await handleSaveResult(result)
+  }
+
   async function saveProgress(scrollTop: number, anchor: ReadingAnchor = { paragraphIndex: 0, paragraphOffset: 0 }) {
-    const title = currentChapter.value?.title || ''
-    await readerApi.saveProgress(bookId, currentChapterIndex.value, title, scrollTop, anchor, new Date().toISOString())
+    await persistProgress(currentChapterIndex.value, scrollTop, anchor)
   }
 
   function saveProgressOnHide(scrollTop: number, anchor: ReadingAnchor) {
-    const title = currentChapter.value?.title || ''
-    readerApi.saveProgressOnHide(bookId, currentChapterIndex.value, title, scrollTop, anchor, new Date().toISOString())
+    persistProgress(currentChapterIndex.value, scrollTop, anchor, true).catch(() => {})
   }
 
   async function loadBookmarks() {
-    const resp = await readerApi.getBookmarks(bookId)
-    bookmarks.value = resp.data.data || []
+    try {
+      const resp = await readerApi.getBookmarks(bookId)
+      bookmarks.value = resp.data.data || []
+      if (offlineCapable()) putBookmarksSnapshot(bookId, bookmarks.value).catch(() => {})
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw err
+      bookmarks.value = (await getBookmarksSnapshot(bookId).catch(() => undefined)) || []
+    }
   }
 
   async function addBookmark(scrollTop: number, note?: string) {
-    await readerApi.addBookmark(bookId, currentChapterIndex.value, Math.floor(scrollTop), note)
+    try {
+      await readerApi.addBookmark(bookId, currentChapterIndex.value, Math.floor(scrollTop), note)
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw err
+      ElMessage.warning('需要联网才能添加书签')
+      return
+    }
     await loadBookmarks()
     ElMessage.success('书签已添加')
   }
@@ -98,23 +263,37 @@ export function useReader(bookId: string) {
     ElMessage.success('书签已删除')
   }
 
+  /** 瀑布流按章取内容：同样本机优先，并预取后续章节 */
   async function fetchChapterContent(index: number): Promise<string> {
-    const resp = await readerApi.getChapterContent(bookId, index)
-    return resp.data.data?.content || ''
+    const content = await readChapter(index)
+    chapterLoaded(index)
+    return content
   }
 
   async function prevChapter() {
     if (currentChapterIndex.value > 0) {
       if (!await loadChapter(currentChapterIndex.value - 1)) return
-      await readerApi.saveProgress(bookId, currentChapterIndex.value, currentChapter.value?.title || '', 0, undefined, new Date().toISOString())
+      await persistProgress(currentChapterIndex.value, 0, { paragraphIndex: 0, paragraphOffset: 0 })
     }
   }
 
   async function nextChapter() {
     if (currentChapterIndex.value < chapters.value.length - 1) {
       if (!await loadChapter(currentChapterIndex.value + 1)) return
-      await readerApi.saveProgress(bookId, currentChapterIndex.value, currentChapter.value?.title || '', 0, undefined, new Date().toISOString())
+      await persistProgress(currentChapterIndex.value, 0, { paragraphIndex: 0, paragraphOffset: 0 })
     }
+  }
+
+  /** 阅读页读到书名 / 作者后传进来：写入本机记录（离线书架、离线下载页显示用） */
+  function setBookMeta(meta: { title: string; author?: string }) {
+    bookMeta = meta
+    patchBook(bookId, meta).catch(() => {})
+  }
+
+  /** 离线时书名读不到：用本机记录里的 */
+  async function localBookMeta(): Promise<{ title: string; author?: string } | null> {
+    const b = await getBook(bookId).catch(() => undefined)
+    return b ? { title: b.title, author: b.author } : null
   }
 
   return {
@@ -122,5 +301,6 @@ export function useReader(bookId: string) {
     loading, chaptersLoading, currentChapter, bookFormat, pdfUsePlugin, loadError,
     loadChapters, loadChapter, fetchChapterContent, loadProgress, saveProgress, saveProgressOnHide,
     loadBookmarks, addBookmark, deleteBookmark, prevChapter, nextChapter,
+    offlineNotice, isOfflineMode, setBookMeta, localBookMeta,
   }
 }
