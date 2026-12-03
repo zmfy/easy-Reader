@@ -34,6 +34,10 @@ describe('ProblemBooks', () => {
     expect(btn).toBeTruthy()
     await btn!.trigger('click')
     expect(push).toHaveBeenCalledWith('/book/b1')
+    // 「去整理」在原因行里，操作列仍是原来的 2 个按钮
+    expect(rows[0].find('.toc-suspect-reason').text()).toContain('去整理')
+    const opBtns = rows[0].findAll('button').filter(b => b.text() !== '去整理')
+    expect(opBtns.map(b => b.text())).toEqual(['仅删书库记录', '彻底删除'])
     expect(rows[1].text()).not.toContain('去整理')
     expect(rows[1].text()).toContain('损坏')
   })

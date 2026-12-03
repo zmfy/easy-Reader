@@ -191,6 +191,16 @@ describe('collectCandidates 写法匹配并入', () => {
     expect(none).toBeDefined();
     expect(r.candidates.find(c => c.id === none!.id)!.ruleHint).toBe('ai_pattern');
   });
+  it('规则 hint=heading 的行被带 vol 的写法匹配时也记 patternVol，hint 仍为 heading', async () => {
+    const f = write('ap4.txt', TEXT);
+    const p = await loaded(f);
+    const base = await collectCandidates(f, p);
+    const hinted = base.candidates.find(c => c.ruleHint === 'heading')!;
+    expect(hinted).toBeDefined();
+    const learned = [{ pattern: pat, matches: [{ lineNo: hinted.lineNo, text: hinted.text, vol: '下卷' }] }];
+    const r = await collectCandidates(f, p, learned);
+    expect(r.candidates.find(c => c.id === hinted.id)).toMatchObject({ ruleHint: 'heading', patternVol: '下卷' });
+  });
   it('不传 learned 时结果与现在完全相同（addedByPattern=0）', async () => {
     const f = write('ap3.txt', TEXT);
     const p = await loaded(f);

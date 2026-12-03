@@ -60,6 +60,7 @@
             </div>
             <div v-if="isTocRow(row)" class="toc-suspect-reason">
               {{ row.toc_suspect }}
+              <el-button link type="primary" size="small" @click="openDetail(row)">去整理</el-button>
             </div>
           </template>
         </el-table-column>
@@ -75,7 +76,6 @@
         </el-table-column>
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="isTocRow(row)" size="small" type="primary" @click="openDetail(row)">去整理</el-button>
             <el-button size="small" @click="onRemoveDbOnly(row)">仅删书库记录</el-button>
             <el-button size="small" type="danger" @click="onDeleteWithFile(row)">彻底删除</el-button>
           </template>

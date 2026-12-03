@@ -49,6 +49,13 @@ describe('learnHeadingPatterns', () => {
     expect(PATTERN_INSTRUCTIONS).toContain('短行统计摘要');
   });
 
+  it('提示词要求通用覆盖、示例仅示意格式', () => {
+    expect(PATTERN_INSTRUCTIONS).toContain('只示意 JSON 格式');
+    expect(PATTERN_INSTRUCTIONS).toContain('不要照搬');
+    expect(PATTERN_INSTRUCTIONS).toContain('覆盖该写法在全书的所有标题');
+    expect(PATTERN_INSTRUCTIONS).toContain('零〇一二三四五六七八九十百千万两');
+  });
+
   it('第一轮合格 → 采用，只调用 1 次', async () => {
     const chat = jest.spyOn(aiManager, 'chat').mockResolvedValue(reply(good));
     const r = await run();

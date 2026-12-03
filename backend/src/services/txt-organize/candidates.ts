@@ -84,10 +84,9 @@ export async function collectCandidates(
         id: candidates.length, lineNo: line.lineNo, byteStart: line.byteStart, byteEnd: line.byteEnd, text,
         bodyChars: 0, bodyLines: 0, prevSnippet, nextSnippet: '', ruleHint: hint ?? (pat ? 'ai_pattern' : 'none'),
       };
-      if (cand.ruleHint === 'ai_pattern' && pat) {
-        cand.patternRole = pat.role;
-        if (pat.vol) cand.patternVol = pat.vol;
-      }
+      if (cand.ruleHint === 'ai_pattern' && pat) cand.patternRole = pat.role;
+      // 写法带卷名时，每个匹配行都记下（含规则已认出的行），供后续分卷使用
+      if (pat?.vol) cand.patternVol = pat.vol;
       candidates.push(cand);
       awaitingNext = cand;
     } else if (candidates.length > 0) {
