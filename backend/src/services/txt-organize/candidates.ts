@@ -1,5 +1,6 @@
 import { TxtParser } from '../../plugins/parser-txt';
 import { readTxtLines } from './lines';
+import type { HeadingPattern, PatternMatch } from './patterns/validate';
 
 export interface Candidate {
   id: number;
@@ -14,7 +15,11 @@ export interface Candidate {
   /** 前一行非空文字的前 20 字 */
   prevSnippet: string;
   nextSnippet: string;
-  ruleHint: 'heading' | 'volume' | 'none';
+  ruleHint: 'heading' | 'volume' | 'none' | 'ai_pattern';
+  /** ai_pattern 时：匹配的写法角色 */
+  patternRole?: HeadingPattern['role'];
+  /** ai_pattern 时：匹配带出的卷名 */
+  patternVol?: string;
 }
 
 const MAX_CANDIDATE_CHARS = 60;
@@ -32,7 +37,20 @@ function isNumTitle(text: string): boolean {
   return text.length <= MAX_NUM_TITLE_CHARS && NUM_TITLE_RE.test(text) && !NUM_TITLE_PUNCT_RE.test(text);
 }
 
-export async function collectCandidates(filePath: string, parser: TxtParser): Promise<{ candidates: Candidate[]; totalLines: number }> {
+export async function collectCandidates(
+  filePath: string,
+  parser: TxtParser,
+  learned?: Array<{ pattern: HeadingPattern; matches: PatternMatch[] }>,
+): Promise<{ candidates: Candidate[]; totalLines: number; addedByPattern: number }> {
+  // AI 认出的标题写法匹配行：只增加候选，不改动已有候选
+  const patternByLine = new Map<number, { role: HeadingPattern['role']; vol?: string }>();
+  for (const a of learned ?? []) {
+    for (const m of a.matches) {
+      if (!patternByLine.has(m.lineNo)) patternByLine.set(m.lineNo, { role: a.pattern.role, vol: m.vol });
+    }
+  }
+  let addedByPattern = 0;
+
   const starts = parser.getHeadingStarts();
   const hintByByte = new Map<number, 'heading' | 'volume'>();
   starts.forEach((s, i) => {
@@ -51,9 +69,12 @@ export async function collectCandidates(filePath: string, parser: TxtParser): Pr
     const text = line.text.trim();
     if (!text) continue;
     const hint = hintByByte.get(line.byteStart);
-    const isCandidate = hint !== undefined
+    const byRule = hint !== undefined
       || (text.length <= MAX_CANDIDATE_CHARS && CANDIDATE_START_RE.test(text))
       || isNumTitle(text);
+    const pat = patternByLine.get(line.lineNo);
+    const isCandidate = byRule || pat !== undefined;
+    if (pat && !byRule) addedByPattern++;
     if (awaitingNext) {
       awaitingNext.nextSnippet = text.slice(0, SNIPPET_CHARS);
       awaitingNext = null;
@@ -61,8 +82,12 @@ export async function collectCandidates(filePath: string, parser: TxtParser): Pr
     if (isCandidate) {
       const cand: Candidate = {
         id: candidates.length, lineNo: line.lineNo, byteStart: line.byteStart, byteEnd: line.byteEnd, text,
-        bodyChars: 0, bodyLines: 0, prevSnippet, nextSnippet: '', ruleHint: hint ?? 'none',
+        bodyChars: 0, bodyLines: 0, prevSnippet, nextSnippet: '', ruleHint: hint ?? (pat ? 'ai_pattern' : 'none'),
       };
+      if (cand.ruleHint === 'ai_pattern' && pat) {
+        cand.patternRole = pat.role;
+        if (pat.vol) cand.patternVol = pat.vol;
+      }
       candidates.push(cand);
       awaitingNext = cand;
     } else if (candidates.length > 0) {
@@ -72,5 +97,5 @@ export async function collectCandidates(filePath: string, parser: TxtParser): Pr
     }
     prevSnippet = text.slice(0, SNIPPET_CHARS);
   }
-  return { candidates, totalLines };
+  return { candidates, totalLines, addedByPattern };
 }
