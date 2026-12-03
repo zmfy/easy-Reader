@@ -99,13 +99,16 @@ describe('validatePattern', () => {
     expect(nested.ok).toBe(false);
     expect(nested.problems[0]).toContain('嵌套量词');
     expect(nested2.ok).toBe(false);
-    const adv = mkIndex([...Array(100).fill('a'.repeat(59) + '!'), 'x']);
-    for (const regex of ['^((a+))+$', '^(a{1,}){2,}$', '^(?:a{1,30}){1,30}$', '^(\\w|\\d)+$', '^(a|aa)+$']) {
+    const adv = mkIndex([...Array(100).fill('a'.repeat(59) + '!'), 'aaaa', 'x']);
+    for (const regex of ['^((a+))+$', '^(a{1,}){2,}$', '^(?:a{1,30}){1,30}$', '^(a|aa)+$']) {
       const t1 = Date.now();
-      const r = validatePattern(pat({ regex, examples: ['x'] }), adv, none);
+      const r = validatePattern(pat({ regex, examples: ['aaaa'] }), adv, none);
       expect(Date.now() - t1).toBeLessThan(2000);
       expect(r.ok).toBe(false);
+      expect(r.problems.join()).toContain('执行超时');
     }
+    // 不回溯的写法正常执行
+    expect(validatePattern(pat({ regex: '^(\\w|\\d)+$', examples: ['x'] }), adv, none).problems.join()).not.toContain('执行超时');
     const bad = validatePattern(pat({ regex: '^(第' }), idx, none);
     expect(bad.ok).toBe(false);
     expect(bad.problems[0]).toContain('无法编译');
