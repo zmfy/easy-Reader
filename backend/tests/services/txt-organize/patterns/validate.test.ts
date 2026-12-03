@@ -41,12 +41,33 @@ const lineOf = (heads: string[], k: number) => k * 2 + 1;
 const pat = (over: Partial<HeadingPattern> = {}): HeadingPattern => ({
   role: 'chapter',
   regex: '^(?<vol>[上下]卷)\\s*(?<num>第[一二三四五六七八九十]+回)',
-  examples: [],
+  examples: ['上卷 第一回　某某某某　某某某某'],
   ...over,
 });
 const none = new Set<number>();
 
 describe('validatePattern', () => {
+  it('卷标题行允许编号重新开始（restartLineNos）', () => {
+    const lines: string[] = [];
+    for (const v of ['第一卷', '第二卷']) {
+      lines.push(v, BODY);
+      for (let i = 0; i < 4; i++) lines.push(`第${CN[i]}章 标题`, BODY);
+    }
+    lines.push(...Array(200).fill(BODY));
+    const idx = mkIndex(lines);
+    const p = pat({ regex: '^(?<num>第[一二三四五六七八九十]+章)', examples: ['第一章 标题'] });
+    expect(validatePattern(p, idx, none).ok).toBe(false);
+    const volLines = idx.shortLines.filter(l => /^第.卷$/.test(l.text)).map(l => l.lineNo);
+    expect(validatePattern(p, idx, none, volLines).problems).toEqual([]);
+  });
+
+  it('没有例子 → 不合格', () => {
+    const idx = mkIndex([...xiyou().flatMap(h => [h, BODY]), ...Array(400).fill(BODY)]);
+    const c = validatePattern(pat({ examples: [] }), idx, none);
+    expect(c.ok).toBe(false);
+    expect(c.problems.join('\n')).toContain('没有给出原文例子');
+  });
+
   it('西游记式写法合格：上卷/下卷+第X回，vol 分组、编号连续', () => {
     const heads = xiyou();
     // 书里混些正文行，保证占比 <5%
@@ -78,6 +99,13 @@ describe('validatePattern', () => {
     expect(nested.ok).toBe(false);
     expect(nested.problems[0]).toContain('嵌套量词');
     expect(nested2.ok).toBe(false);
+    const adv = mkIndex([...Array(100).fill('a'.repeat(59) + '!'), 'x']);
+    for (const regex of ['^((a+))+$', '^(a{1,}){2,}$', '^(?:a{1,30}){1,30}$', '^(\\w|\\d)+$', '^(a|aa)+$']) {
+      const t1 = Date.now();
+      const r = validatePattern(pat({ regex, examples: ['x'] }), adv, none);
+      expect(Date.now() - t1).toBeLessThan(2000);
+      expect(r.ok).toBe(false);
+    }
     const bad = validatePattern(pat({ regex: '^(第' }), idx, none);
     expect(bad.ok).toBe(false);
     expect(bad.problems[0]).toContain('无法编译');
@@ -109,7 +137,7 @@ describe('validatePattern', () => {
     const c = validatePattern(pat(), idx, none);
     expect(c.ok).toBe(false);
     expect(c.problems.join('\n')).toContain('只匹配到 2 行');
-    const v = validatePattern(pat({ role: 'volume', regex: '^上卷' }), idx, none);
+    const v = validatePattern(pat({ role: 'volume', regex: '^上卷', examples: [heads[0]] }), idx, none);
     expect(v.problems).toEqual([]);
     expect(v.ok).toBe(true);
   });
@@ -141,7 +169,7 @@ describe('validatePattern', () => {
   it('num 超过一半解析不出 → 视为无 num，不做乱序检查', () => {
     const heads = ['第Q回 甲', '第Z回 乙', '第Y回 丙', '第X回 丁', '第一回 戊'];
     const idx = mkIndex([...heads.flatMap(h => [h, BODY]), ...Array(300).fill(BODY)]);
-    const c = validatePattern(pat({ regex: '^(?<num>第[A-Z一]回)' }), idx, none);
+    const c = validatePattern(pat({ regex: '^(?<num>第[A-Z一]回)', examples: [heads[0]] }), idx, none);
     expect(c.problems).toEqual([]);
     expect(c.matches.every(m => m.num === undefined)).toBe(true);
   });
@@ -149,7 +177,7 @@ describe('validatePattern', () => {
   it('全角阿拉伯数字也能解析编号', () => {
     const heads = ['第１章 甲', '第２章 乙', '第３章 丙'];
     const idx = mkIndex([...heads.flatMap(h => [h, BODY]), ...Array(200).fill(BODY)]);
-    const c = validatePattern(pat({ regex: '^(?<num>第[０-９]+章)' }), idx, none);
+    const c = validatePattern(pat({ regex: '^(?<num>第[０-９]+章)', examples: [heads[0]] }), idx, none);
     expect(c.matches.map(m => m.num)).toEqual([1, 2, 3]);
     expect(c.ok).toBe(true);
   });

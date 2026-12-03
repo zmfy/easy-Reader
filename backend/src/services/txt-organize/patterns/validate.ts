@@ -1,3 +1,4 @@
+import vm from 'vm';
 import { chapterNumberValue } from '../../../plugins/parser-txt';
 import type { LineIndex } from './summary';
 
@@ -32,6 +33,8 @@ export const MIN_MEDIAN_CHAPTER_CHARS = 300;
 export const MAX_EMPTY_CHAPTER_RATIO = 0.2;
 export const MIN_GROUP_MATCHES = 2;
 export const MAX_GROUP_RATIO = 0.01;
+/** 执行 AI 正则（整个匹配循环 + 示例检查）的总时限，防灾难性回溯 */
+export const REGEX_TIMEOUT_MS = 500;
 
 /** 每类问题最多列几条具体例子，避免反馈过长 */
 const MAX_LISTED = 3;
@@ -59,7 +62,9 @@ function parseNum(raw: string | undefined): number | undefined {
 }
 
 /** 验收一条 AI 提出的标题写法（spec 5.4）；existingLineNos 为现有候选行的行号 */
-export function validatePattern(p: HeadingPattern, index: LineIndex, existingLineNos: Set<number>): PatternCheck {
+export function validatePattern(p: HeadingPattern, index: LineIndex, existingLineNos: Set<number>,
+  restartLineNos: number[] = [],
+): PatternCheck {
   const problems: string[] = [];
   const fail = (): PatternCheck => ({ pattern: p, ok: false, problems, matches: [] });
   const label = `写法「${p.regex}」`;
@@ -85,24 +90,48 @@ export function validatePattern(p: HeadingPattern, index: LineIndex, existingLin
     return fail();
   }
 
-  // 匹配（只对 ≤60 字的短行）
+  // 匹配与示例检查：全部在带硬超时的 vm 里一次执行（启发式拦不住所有回溯）
   const volGroup = p.volumeGroup || 'vol';
+  const examples = (p.examples || []).map(ex => String(ex).trim());
   let matches: PatternMatch[] = [];
-  for (const line of index.shortLines) {
-    const m = re.exec(line.text);
-    if (!m) continue;
-    const match: PatternMatch = { lineNo: line.lineNo, text: line.text };
-    if (m.groups?.num) match.num = parseNum(m.groups.num);
-    if (m.groups?.[volGroup]) match.vol = m.groups[volGroup];
-    matches.push(match);
+  let exampleHit: boolean[] = [];
+  try {
+    const sandbox = { src: p.regex, texts: index.shortLines.map(l => l.text), examples, volGroup };
+    const out = vm.runInNewContext(
+      `(function () {
+        var re = new RegExp(src);
+        var hits = [];
+        for (var i = 0; i < texts.length; i++) {
+          var m = re.exec(texts[i]);
+          if (m) hits.push([i, (m.groups && m.groups.num) || '', (m.groups && m.groups[volGroup]) || '']);
+        }
+        var ex = [];
+        for (var j = 0; j < examples.length; j++) ex.push(re.test(examples[j]));
+        return JSON.stringify({ hits: hits, ex: ex });
+      })()`,
+      sandbox,
+      { timeout: REGEX_TIMEOUT_MS },
+    );
+    const r = JSON.parse(out) as { hits: [number, string, string][]; ex: boolean[] };
+    exampleHit = r.ex;
+    for (const [i, num, vol] of r.hits) {
+      const line = index.shortLines[i];
+      const match: PatternMatch = { lineNo: line.lineNo, text: line.text };
+      if (num) match.num = parseNum(num);
+      if (vol) match.vol = vol;
+      matches.push(match);
+    }
+  } catch (e) {
+    problems.push(`${label}执行超时，可能有灾难性回溯，请简化正则`);
+    return fail();
   }
 
   // 2. 例子对得上
+  if (!examples.length) problems.push(`${label}没有给出原文例子`);
   const byText = new Set(index.shortLines.map(l => l.text));
-  (p.examples || []).forEach((ex, i) => {
-    const t = String(ex).trim();
+  examples.forEach((t, i) => {
     if (!byText.has(t)) problems.push(`${label}的示例 ${i + 1}『${t}』在书中找不到（必须是书中原文行，去掉首尾空白后完全相同）`);
-    else if (!re.test(t)) problems.push(`${label}匹配不上自己的示例 ${i + 1}『${t}』`);
+    else if (!exampleHit[i]) problems.push(`${label}匹配不上自己的示例 ${i + 1}『${t}』`);
   });
 
   // 3. 数量合理
@@ -123,7 +152,7 @@ export function validatePattern(p: HeadingPattern, index: LineIndex, existingLin
   // 4. 编号基本递增（仅 chapter；超过一半解析不出视为无 num）
   if (isChapter) {
     const withNum = matches.filter(m => m.num !== undefined).length;
-    if (withNum * 2 <= matches.length) matches = matches.map(m => ({ ...m, num: undefined }));
+    if (withNum * 2 < matches.length) matches = matches.map(m => ({ ...m, num: undefined }));
     else {
       let prev: PatternMatch | undefined;
       let counted = 0;
@@ -132,11 +161,11 @@ export function validatePattern(p: HeadingPattern, index: LineIndex, existingLin
       for (const m of matches) {
         if (m.num === undefined) continue;
         counted++;
-        if (prev && m.num <= (prev.num as number) && m.vol === prev.vol) {
+        if (prev && m.num <= (prev.num as number) && m.vol === prev.vol && !restartLineNos.some(n => n > prev!.lineNo && n < m.lineNo)) {
           disorder++;
           if (disorders.length < MAX_LISTED) {
             disorders.push(
-              `${label}编号在第 ${prev.lineNo} 行『${prev.text}』后跳回第 ${m.lineNo} 行『${m.text}』，但卷名没变`,
+              `${label}编号在第 ${prev.lineNo} 行『${prev.text}』后跳回第 ${m.lineNo} 行『${m.text}』，但卷名没变、中间也没有卷 / 部标题`,
             );
           }
         }
