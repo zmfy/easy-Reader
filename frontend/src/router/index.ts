@@ -59,6 +59,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/offline',
+      name: 'OfflineDownloads',
+      component: () => import('@/views/OfflineDownloads.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/opds-sources',
       name: 'OpdsSources',
       component: () => import('@/views/OpdsSources.vue'),

@@ -3,6 +3,8 @@ import { ref, computed } from 'vue'
 import { authApi } from '@/api/auth'
 import { isAuthRejection } from '@/api/http'
 import type { User } from '@/types'
+import { flushOutbox } from '@/offline/outbox'
+import { currentUserId, deleteUserDb } from '@/offline/db'
 
 // 从 JWT payload 解码过期时间（毫秒），无需额外依赖
 function jwtExpiry(token: string): number {
@@ -81,9 +83,22 @@ export const useAuthStore = defineStore('auth', () => {
     storeTokens(data)
   }
 
+  // 主动退出：先把离线读的进度补传（最多等 3 秒），再清除本机离线库和图片缓存；
+  // 被动失效（refresh 被拒、跳登录）不走这里，离线数据保留
   async function logout() {
+    const userId = currentUserId()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        flushOutbox(),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 3000) }),
+      ])
+    } catch { /* 补传失败不阻止退出 */ }
+    if (timer) clearTimeout(timer)
     try { await authApi.logout() } catch { /* ignore */ }
     clearTokens()
+    try { if (userId) await deleteUserDb(userId) } catch { /* ignore */ }
+    try { await globalThis.caches?.delete('reader-assets') } catch { /* ignore */ }
   }
 
   async function fetchMe() {

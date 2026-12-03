@@ -9,7 +9,14 @@ vi.stubGlobal('localStorage', {
 })
 
 const refreshMock = vi.fn()
-vi.mock('@/api/auth', () => ({ authApi: { refresh: (t: string) => refreshMock(t) } }))
+const logoutApiMock = vi.fn()
+vi.mock('@/api/auth', () => ({ authApi: { refresh: (t: string) => refreshMock(t), logout: () => logoutApiMock() } }))
+const flushOutboxMock = vi.fn()
+const deleteUserDbMock = vi.fn()
+const currentUserIdMock = vi.fn()
+const cacheDeleteMock = vi.fn()
+vi.mock('@/offline/outbox', () => ({ flushOutbox: () => flushOutboxMock() }))
+vi.mock('@/offline/db', () => ({ deleteUserDb: (id: string) => deleteUserDbMock(id), currentUserId: () => currentUserIdMock() }))
 
 import { useAuthStore } from './auth'
 
@@ -40,5 +47,45 @@ describe('auth store tryRefresh', () => {
     refreshMock.mockRejectedValue(axiosError(status))
     expect(await useAuthStore().tryRefresh()).toBe(false)
     expect(store.get('refreshToken')).toBe('old-refresh')
+  })
+})
+
+describe('auth store logout 清理本机离线数据', () => {
+  beforeEach(() => {
+    store.clear()
+    logoutApiMock.mockReset().mockResolvedValue({})
+    flushOutboxMock.mockReset()
+    deleteUserDbMock.mockReset().mockResolvedValue(undefined)
+    cacheDeleteMock.mockReset().mockResolvedValue(true)
+    currentUserIdMock.mockReset().mockReturnValue('u7')
+    vi.stubGlobal('caches', { delete: cacheDeleteMock })
+    setActivePinia(createPinia())
+  })
+
+  it('logout：先补传 outbox，再删当前用户离线库和 reader-assets 缓存', async () => {
+    const order: string[] = []
+    flushOutboxMock.mockImplementation(async () => { order.push('flush') })
+    logoutApiMock.mockImplementation(async () => { order.push('api') })
+    deleteUserDbMock.mockImplementation(async () => { order.push('deleteDb') })
+    cacheDeleteMock.mockImplementation(async () => { order.push('cache'); return true })
+    store.set('accessToken', 'a')
+    await useAuthStore().logout()
+    expect(order).toEqual(['flush', 'api', 'deleteDb', 'cache'])
+    expect(deleteUserDbMock).toHaveBeenCalledWith('u7')
+    expect(cacheDeleteMock).toHaveBeenCalledWith('reader-assets')
+    expect(store.get('accessToken')).toBeUndefined()
+  })
+
+  it('logout：补传超过 3 秒不阻塞退出', async () => {
+    vi.useFakeTimers()
+    try {
+      flushOutboxMock.mockReturnValue(new Promise(() => {}))
+      const p = useAuthStore().logout()
+      await vi.advanceTimersByTimeAsync(3000)
+      await p
+      expect(deleteUserDbMock).toHaveBeenCalledWith('u7')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
