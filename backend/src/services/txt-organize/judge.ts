@@ -329,3 +329,11 @@ export async function judgeCandidates(
   if (firstReal && firstReal.type === 'duplicate') throw new Error('AI 判定失败：第一个有效标签不能是 duplicate');
   return { labels, notes, batches: total };
 }
+
+/** AI 认出的写法带行内卷名时：章标签没有 volumeTitle 就补上（AI 已给的不覆盖，非章不补） */
+export function fillPatternVolumes(candidates: Candidate[], labels: Label[]): void {
+  candidates.forEach((c, i) => {
+    const l = labels[i];
+    if (c.patternVol && l && l.type === 'chapter' && !l.volumeTitle) l.volumeTitle = c.patternVol;
+  });
+}

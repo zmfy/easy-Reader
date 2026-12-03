@@ -282,7 +282,9 @@ function inferGroups(candidates: Candidate[], labels: Label[], dropLines: Set<nu
       aiVolumes.push(volumeTitle);
       entries.push({ type: 'volume', title: volumeTitle, idx: i, synthetic: true });
     }
-    entries.push({ type: 'chapter', title: displayTitle(text, { partPrefix }), idx: i, synthetic: false });
+    // AI 认出的写法带行内卷名（「上卷 第一回…」）且与当前卷一致：章标题去掉这段卷名前缀
+    const volumePrefix = c.patternVol && namesMatch(volumeNameKey(c.patternVol), curVolumeName) ? c.patternVol : undefined;
+    entries.push({ type: 'chapter', title: displayTitle(text, { partPrefix, volumePrefix }), idx: i, synthetic: false });
   });
   if (partCount > 0) notes.push(`从章节标题前缀推断出 ${partCount} 个分部`);
   if (volumeCount > 0) notes.push(`从章节标题前缀推断出 ${volumeCount} 个分卷`);

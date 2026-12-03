@@ -39,6 +39,7 @@ jest.mock('../../src/ai/ai-manager', () => {
       searchChat: async () => JSON.stringify({ knownVolumes: [] }),
       chat: async (prompt: string) => {
         if (prompt.includes('全书目录提纲')) return JSON.stringify({ groups: [] });
+        if (prompt.includes('短行统计摘要')) return JSON.stringify({ patterns: [] });
         const labels = [...prompt.matchAll(/^#(\d+)\t([^\t]+)\t/gm)].map(m => (
           /^第.+章/.test(m[2])
             ? { id: Number(m[1]), type: 'chapter' }
@@ -174,7 +175,7 @@ describe('POST / GET /api/reader/:bookId/organize', () => {
 
     mockUser = ADMIN;
     j = await (await api('/reader/b1/organize')).json();
-    expect(j.data.job.notes).toEqual(['第二章疑似缺字', '全书定卷：AI 判断全书不分卷']);
+    expect(j.data.job.notes).toEqual(['AI 判断现有规则已够，未新增标题写法', '第二章疑似缺字', '全书定卷：AI 判断全书不分卷']);
     expect(j.data.job.requested_by).toBe('u-reader');
 
     // 有拒绝记录时返回拒绝时间
