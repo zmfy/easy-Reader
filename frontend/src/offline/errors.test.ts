@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bookReplacedBy, isBookGone, isNetworkFailure, isFileUnavailable } from '@/offline/errors'
+import { bookReplacedBy, isBookGone, isNetworkFailure, isFileUnavailable, isOfflineLike } from '@/offline/errors'
 
 const resp = (status: number, code: string, data?: unknown) => ({ isAxiosError: true, response: { status, data: { code, data } } })
 
@@ -22,6 +22,13 @@ describe('offline errors', () => {
     expect(isBookGone(resp(404, 'FILE_UNAVAILABLE'))).toBe(false)
     expect(isFileUnavailable(resp(404, 'RESOURCE_NOT_FOUND'))).toBe(false)
     expect(isFileUnavailable(null)).toBe(false)
+  })
+  it('isOfflineLike：无响应且 ERR_NETWORK / ECONNABORTED / ETIMEDOUT；有响应或其它 code 不算', () => {
+    for (const code of ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT']) expect(isOfflineLike({ isAxiosError: true, code })).toBe(true)
+    expect(isOfflineLike({ isAxiosError: true, code: 'ERR_CANCELED' })).toBe(false)
+    expect(isOfflineLike({ isAxiosError: true, code: 'ETIMEDOUT', response: { status: 504 } })).toBe(false)
+    expect(isOfflineLike(resp(500, 'X'))).toBe(false)
+    expect(isOfflineLike(null)).toBe(false)
   })
   it('isNetworkFailure 透传', () => {
     expect(isNetworkFailure({ isAxiosError: true, code: 'ERR_NETWORK' })).toBe(true)

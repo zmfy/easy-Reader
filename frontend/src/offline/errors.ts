@@ -1,5 +1,12 @@
 export { isNetworkFailure } from '@/utils/network-status'
 
+// 离线回退用：没拿到响应，且是连不上 / 超时（地铁里信号「假连接」会挂到超时）。主动取消不算。
+// 全局的 isNetworkFailure（决定顶部「没有网络连接」条）保持只认 ERR_NETWORK，避免 AI 慢请求误报断网
+export function isOfflineLike(err: unknown): boolean {
+  const e = err as { isAxiosError?: boolean; response?: unknown; code?: string } | null
+  return !!e?.isAxiosError && !e.response && (e.code === 'ERR_NETWORK' || e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT')
+}
+
 function apiError(err: unknown): { status?: number; code?: string; data?: any } {
   const r = (err as { response?: { status?: number; data?: any } } | null)?.response
   return { status: r?.status, code: r?.data?.code, data: r?.data?.data }

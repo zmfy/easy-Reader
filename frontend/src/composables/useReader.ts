@@ -1,4 +1,4 @@
-import { ref, computed, toRaw } from 'vue'
+import { ref, computed, toRaw, watch } from 'vue'
 import { readerApi } from '@/api/reader'
 import type { Chapter, Bookmark, ReadingProgress, ReadingAnchor } from '@/types'
 import { ElMessage } from 'element-plus'
@@ -7,7 +7,7 @@ import {
   listOutbox, putBookmarksSnapshot, getBookmarksSnapshot, newOfflineBook, type OfflineBook,
 } from '@/offline/db'
 import { saveProgressWithOutbox, flushOutbox, type SaveResult } from '@/offline/outbox'
-import { bookReplacedBy, isBookGone, isNetworkFailure, isFileUnavailable } from '@/offline/errors'
+import { bookReplacedBy, isBookGone, isNetworkFailure, isOfflineLike, isFileUnavailable } from '@/offline/errors'
 import { prefetchAfter } from '@/offline/prefetch'
 import { serverUnreachable } from '@/utils/network-status'
 import { parseServerTime } from '@/utils/time'
@@ -109,7 +109,7 @@ export function useReader(bookId: string) {
     } catch (err) {
       // 文件暂时读不到（FILE_UNAVAILABLE）与断网一样回退本机，绝不删本机数据
       const unavailable = isFileUnavailable(err)
-      if (isNetworkFailure(err) || unavailable) {
+      if (isOfflineLike(err) || unavailable) {
         const local = await getBook(bookId).catch(() => undefined)
         if (local) {
           chapters.value = local.chapters
@@ -145,7 +145,7 @@ export function useReader(bookId: string) {
       if (offlineCapable()) await putChapter(bookId, index, content).catch(err => console.warn('[offline] save chapter failed', err))
       return content
     } catch (err) {
-      if (isNetworkFailure(err)) {
+      if (isOfflineLike(err)) {
         offlineNotice.value = { kind: 'chapter-missing' }
         throw new OfflineReadError('本章还没缓存，联网后再看')
       }
@@ -159,6 +159,30 @@ export function useReader(bookId: string) {
     if (!offlineCapable() || serverUnreachable.value) return
     prefetchAfter(bookId, index, chapters.value.length, async i =>
       (await readerApi.getChapterContent(bookId, i)).data.data?.content || '')
+  }
+
+  /** 恢复联网：离线打开的会话解除离线模式（重新拉目录并做 version 检查），并从当前章重新预取 */
+  async function onBackOnline() {
+    if (isOfflineMode.value && offlineCapable()) {
+      try {
+        const data = (await readerApi.getChapters(bookId)).data.data
+        chapters.value = data?.chapters || chapters.value
+        await syncLocalBook(data?.version || '').catch(err => console.warn('[offline] sync book failed', err))
+        isOfflineMode.value = false
+      } catch (err) {
+        await handleBookMissing(err)  // 离线期间书被取代 / 删除
+        return  // 仍连不上：保持离线模式，等下一次恢复
+      }
+    }
+    if (currentContent.value) chapterLoaded(currentChapterIndex.value)
+  }
+  const onOnline = () => { void onBackOnline() }
+  window.addEventListener('online', onOnline)
+  const stopWatch = watch(serverUnreachable, (now, before) => { if (before && !now) void onBackOnline() })
+  /** 阅读页卸载时调用：解除联网恢复的监听 */
+  function dispose() {
+    window.removeEventListener('online', onOnline)
+    stopWatch()
   }
 
   // 章节请求序号：慢网下连续切章时，只采用最后一次请求的结果，避免旧响应覆盖新章节
@@ -201,7 +225,7 @@ export function useReader(bookId: string) {
     try {
       server = (await readerApi.getProgress(bookId)).data.data || null
     } catch (err) {
-      if (!isNetworkFailure(err)) throw err
+      if (!isOfflineLike(err)) throw err
       const last = pending ?? (await getBook(bookId).catch(() => undefined))?.lastProgress
       progress.value = last ? fromLocal(last) : { chapterIndex: 0, scrollTop: 0 }
       restoredOffline = last ? { chapterIndex: last.chapterIndex, paragraphIndex: last.paragraphIndex } : null
@@ -257,7 +281,7 @@ export function useReader(bookId: string) {
       bookmarks.value = resp.data.data || []
       if (offlineCapable()) putBookmarksSnapshot(bookId, bookmarks.value).catch(() => {})
     } catch (err) {
-      if (!isNetworkFailure(err)) throw err
+      if (!isOfflineLike(err)) throw err
       bookmarks.value = (await getBookmarksSnapshot(bookId).catch(() => undefined)) || []
     }
   }
@@ -318,6 +342,6 @@ export function useReader(bookId: string) {
     loading, chaptersLoading, currentChapter, bookFormat, pdfUsePlugin, loadError,
     loadChapters, loadChapter, fetchChapterContent, loadProgress, saveProgress, saveProgressOnHide,
     loadBookmarks, addBookmark, deleteBookmark, prevChapter, nextChapter,
-    offlineNotice, isOfflineMode, setBookMeta, localBookMeta,
+    offlineNotice, isOfflineMode, setBookMeta, localBookMeta, dispose,
   }
 }

@@ -131,8 +131,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import { shelfApi } from '@/api/shelf'
 import type { ShelfItem } from '@/types'
-import { listBooks, type OfflineBook } from '@/offline/db'
-import { isNetworkFailure } from '@/offline/errors'
+import { listBooks, isReadableOffline, type OfflineBook } from '@/offline/db'
+import { isOfflineLike } from '@/offline/errors'
 
 const router = useRouter()
 const items = ref<ShelfItem[]>([])
@@ -175,10 +175,6 @@ function onRowCommand(command: string, item: ShelfItem) {
   else if (command === 'remove') handleRemove(item.book_id)
 }
 
-function isReadableOffline(b: OfflineBook): boolean {
-  return b.mode === 'full' ? b.fullStatus === 'done' : b.downloadedChapters > 0
-}
-
 async function fetchShelf() {
   loading.value = true
   try {
@@ -187,7 +183,7 @@ async function fetchShelf() {
     const local = await listBooks().catch(() => [] as OfflineBook[])
     offlineIds.value = new Set(local.filter(isReadableOffline).map(b => b.bookId))
   } catch (err) {
-    if (!isNetworkFailure(err)) throw err
+    if (!isOfflineLike(err)) throw err
     offlineMode.value = true
     offlineBooks.value = (await listBooks().catch(() => [] as OfflineBook[])).filter(isReadableOffline)
   } finally {

@@ -6,7 +6,7 @@ const push = vi.fn()
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/layouts/DefaultLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('@/api/shelf', () => ({ shelfApi: { list: vi.fn(), remove: vi.fn() } }))
-vi.mock('@/offline/db', () => ({ listBooks: vi.fn() }))
+vi.mock('@/offline/db', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/offline/db')>()), listBooks: vi.fn() }))
 import { shelfApi } from '@/api/shelf'
 import { listBooks } from '@/offline/db'
 import Bookshelf from './Bookshelf.vue'

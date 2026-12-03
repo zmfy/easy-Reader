@@ -47,6 +47,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { IconDownload } from '@tabler/icons-vue'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
@@ -108,13 +109,35 @@ async function removeBook(b: OfflineBook) {
   else await deleteBookData(b.bookId)
 }
 
+async function confirmDelete(message: string, confirmButtonText: string): Promise<boolean> {
+  try {
+    await ElMessageBox.confirm(message, '确认删除', { type: 'warning', confirmButtonText, cancelButtonText: '取消' })
+    return true
+  } catch {
+    return false  // 取消或关闭确认框
+  }
+}
+
 async function onRemove(b: OfflineBook) {
-  await removeBook(b)
+  const msg = b.mode === 'full'
+    ? `确定删除《${b.title || '未命名'}》的离线下载吗？删除后需要联网才能重新下载。`
+    : `确定删除《${b.title || '未命名'}》的自动缓存吗？`
+  if (!await confirmDelete(msg, '删除')) return
+  try {
+    await removeBook(b)
+  } catch {
+    ElMessage.error('删除失败，请稍后重试')
+  }
   await refresh()
 }
 
 async function onClearAuto() {
-  await Promise.all(autoBooks.value.map(b => deleteBookData(b.bookId)))
+  if (!await confirmDelete('确定清空所有自动缓存吗？', '清空')) return
+  try {
+    await Promise.all(autoBooks.value.map(b => deleteBookData(b.bookId)))
+  } catch {
+    ElMessage.error('清空失败，请稍后重试')
+  }
   await refresh()
 }
 

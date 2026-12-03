@@ -18,6 +18,11 @@ export interface OfflineBook {
   lastProgress?: Omit<OutboxEntry, 'bookId'>
 }
 
+/** 本机能离线读：整本下载已完成，或自动缓存里至少有一章 */
+export function isReadableOffline(b: OfflineBook): boolean {
+  return b.mode === 'full' ? b.fullStatus === 'done' : b.downloadedChapters > 0
+}
+
 export interface OutboxEntry {
   bookId: string
   chapterIndex: number

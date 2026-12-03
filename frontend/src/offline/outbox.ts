@@ -18,7 +18,8 @@ function send(e: OutboxEntry) {
 // 先存本机（outbox 每本书只留最新一条），再发请求；失败不丢进度
 export async function saveProgressWithOutbox(bookId: string, p: Progress, opts: { onHide?: boolean } = {}): Promise<SaveResult> {
   const entry: OutboxEntry = { bookId, ...p, readAt: new Date().toISOString() }
-  await putOutbox(entry)
+  // 本机存储出错（空间满、IndexedDB 不可用）不能挡住发给服务器
+  await putOutbox(entry).catch(err => console.warn('[offline] save outbox failed', err))
   if (opts.onHide) {
     // 页面正在关闭：不等结果，outbox 留给下次 flush 处理
     readerApi.saveProgressOnHide(
@@ -29,7 +30,7 @@ export async function saveProgressWithOutbox(bookId: string, p: Progress, opts: 
   }
   try {
     const resp = await send(entry)
-    await deleteOutbox(bookId, entry.readAt)
+    await deleteOutbox(bookId, entry.readAt).catch(() => {})
     return resp?.data?.data?.stale ? 'stale' : 'saved'
   } catch (err) {
     if (isNetworkFailure(err)) return 'queued'

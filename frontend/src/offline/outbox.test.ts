@@ -6,6 +6,19 @@ vi.mock('@/api/reader', () => ({
   readerApi: { saveProgress: vi.fn(), saveProgressOnHide: vi.fn() },
 }))
 
+// 本机存储写失败注入
+const store = vi.hoisted(() => ({ fail: false }))
+vi.mock('@/offline/db', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/offline/db')>()
+  return {
+    ...orig,
+    putOutbox: async (...args: Parameters<typeof orig.putOutbox>) => {
+      if (store.fail) throw new DOMException('full', 'QuotaExceededError')
+      return orig.putOutbox(...args)
+    },
+  }
+})
+
 import { readerApi } from '@/api/reader'
 import { saveProgressWithOutbox, flushOutbox, initOutboxSync } from '@/offline/outbox'
 import { listOutbox, putOutbox, putChapter, getChapter, deleteUserDb } from '@/offline/db'
@@ -24,9 +37,21 @@ beforeEach(async () => {
   await deleteUserDb('u1')
   saveProgress.mockReset()
   saveOnHide.mockReset()
+  store.fail = false
 })
 
 describe('saveProgressWithOutbox', () => {
+  it('本机存储写失败（空间满）→ 仍然发请求并返回 saved', async () => {
+    store.fail = true
+    saveProgress.mockResolvedValue({ data: { data: {} } })
+    expect(await saveProgressWithOutbox('b1', p())).toBe('saved')
+    expect(saveProgress).toHaveBeenCalledTimes(1)
+  })
+  it('本机存储写失败 + 页面关闭 → 仍然发 keepalive 请求', async () => {
+    store.fail = true
+    expect(await saveProgressWithOutbox('b1', p(), { onHide: true })).toBe('queued')
+    expect(saveOnHide).toHaveBeenCalledTimes(1)
+  })
   it('联网保存成功 → outbox 清空，请求带 readAt', async () => {
     saveProgress.mockResolvedValue({ data: { data: {} } })
     expect(await saveProgressWithOutbox('b1', p())).toBe('saved')

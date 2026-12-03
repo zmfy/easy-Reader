@@ -13,10 +13,13 @@ vi.mock('@/offline/download', () => ({
     return { state: ref({ bookId: id, status: 'idle', done: 0, total: 0, bytes: 0 }), remove: removeMocks.get(id), start: vi.fn(), pause: vi.fn(), refresh: vi.fn() }
   },
 }))
+vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal<typeof import('element-plus')>()), ElMessageBox: { confirm: vi.fn() }, ElMessage: { error: vi.fn() } }))
+import { ElMessageBox } from 'element-plus'
 import { listBooks, deleteBookData } from '@/offline/db'
 import OfflineDownloads from './OfflineDownloads.vue'
 
 const list = listBooks as unknown as ReturnType<typeof vi.fn>
+const confirm = ElMessageBox.confirm as unknown as ReturnType<typeof vi.fn>
 const del = deleteBookData as unknown as ReturnType<typeof vi.fn>
 
 const book = (o: Record<string, unknown>) => ({ author: '', format: 'txt', lastReadAt: 1, totalChapters: 10, downloadedChapters: 10, bytes: 1024 * 1024 * 2.5, ...o })
@@ -35,7 +38,7 @@ const mountPage = () => mount(OfflineDownloads, {
 const btn = (w: ReturnType<typeof mountPage>, text: string, i = 0) => w.findAll('button').filter(b => b.text() === text)[i]
 
 describe('OfflineDownloads', () => {
-  beforeEach(() => { list.mockReset(); del.mockReset().mockResolvedValue(undefined); removeMocks.clear() })
+  beforeEach(() => { confirm.mockReset().mockResolvedValue('confirm'); list.mockReset(); del.mockReset().mockResolvedValue(undefined); removeMocks.clear() })
 
   it('管理页按 full / auto 分组列出并显示占用', async () => {
     list.mockResolvedValue([full, auto1])
@@ -79,5 +82,29 @@ describe('OfflineDownloads', () => {
     await flushPromises()
     expect(del.mock.calls.map(c => c[0]).sort()).toEqual(['a1', 'a2'])
     expect(removeMocks.get('f1')).not.toHaveBeenCalled()
+  })
+
+  it('取消确认 → 不删除（单本 / 清空都一样）', async () => {
+    confirm.mockRejectedValue('cancel')
+    list.mockResolvedValue([full, auto1])
+    const w = mountPage()
+    await flushPromises()
+    await btn(w, '删除', 0).trigger('click')
+    await btn(w, '清空自动缓存').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(del).not.toHaveBeenCalled()
+    expect(removeMocks.get('f1')).not.toHaveBeenCalled()
+  })
+
+  it('删除出错 → 不抛未处理异常，列表仍刷新', async () => {
+    del.mockRejectedValue(new Error('idb'))
+    list.mockResolvedValue([full, auto1])
+    const w = mountPage()
+    await flushPromises()
+    const before = list.mock.calls.length
+    await btn(w, '删除', 1).trigger('click')
+    await flushPromises()
+    expect(list.mock.calls.length).toBeGreaterThan(before)
   })
 })

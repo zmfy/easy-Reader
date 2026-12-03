@@ -570,7 +570,7 @@ watch(() => reader.chaptersLoading.value, on => {
   openingSlow.value = false
   if (on) openingSlowTimer = setTimeout(() => { openingSlow.value = true }, 3000)
 }, { immediate: true })
-onUnmounted(() => clearTimeout(openingSlowTimer))
+onUnmounted(() => { clearTimeout(openingSlowTimer); reader.dispose() })
 const contentRef = ref<HTMLElement | null>(null)
 const toolbarVisible = ref(true)
 // 墨水屏：纯黑白、关闭动画，点屏幕两侧瞬间翻页。设置 / 目录抽屉 teleport 到 body，所以也给 <html> 加 class

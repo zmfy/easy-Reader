@@ -96,7 +96,7 @@ async function run(bookId: string, task: Task, gen: number, meta?: { title: stri
       if (old) await deleteBookData(bookId)
       const book = newOfflineBook({
         bookId, title: meta?.title ?? old?.title ?? '', author: meta?.author ?? old?.author,
-        version, chapters, format: base.format, mode: 'full', lastReadAt: old?.lastReadAt ?? Date.now(),
+        version, chapters, format: base.format, mode: 'full', lastReadAt: old?.lastReadAt ?? 0,
       })
       book.fullStatus = 'downloading'
       await putBook(book)

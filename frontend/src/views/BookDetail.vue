@@ -619,11 +619,11 @@ watch(() => route.params.bookId, () => { fetchBook() })
   /* 两列：阅读占整行，加入书架 / 下载到本机并排，按钮区不高过封面
      （选择器加上 .cover-section：下方基础样式 .cover-actions 写在后面，同级会被它盖掉） */
   .cover-section .cover-actions {
-    margin-top: 0;
+    margin-top: 16px;
     align-self: end;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 10px;
   }
 
   .cover-actions > .el-button {

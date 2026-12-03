@@ -63,6 +63,13 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('useDownload', () => {
+  it('首次整本下载新建的记录 lastReadAt 为 0（下载不算读过）', async () => {
+    serveBook(3)
+    const d = useDownload(bid)
+    await d.start()
+    expect((await getBook(bid))?.lastReadAt).toBe(0)
+  })
+
   it('从第一个缺失章节开始按 100 章一批下载，完成后 status done', async () => {
     serveBook(250)
     await putBook(book({ bookId: bid }))
