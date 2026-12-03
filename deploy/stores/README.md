@@ -3,7 +3,7 @@
 | 目录 | 商店 | 状态 |
 |---|---|---|
 | `common/` | 各商店共用素材（元数据、compose、文案、图标、截图） | ✅ |
-| `unraid/` | Unraid Community Applications | 草稿，待提交 |
+| `unraid/` | Unraid Community Applications | ✅ 2026-12-03 已提交并自动批准（仓库 zmfy/unraid-templates，商店显示名 zmfy's Repository） |
 | `casaos/` | CasaOS / ZimaOS 应用商店 | 草稿，待提交 |
 
 **前提**：模板里的图标、截图引用的是本仓库 `main` 分支的 raw 链接（`deploy/stores/common/...`），**先把 `deploy/stores/` 推到 GitHub** 再去提交。
