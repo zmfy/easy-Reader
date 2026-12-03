@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>easy-reader</Name>
+  <Repository>dls7788/easy-reader:latest</Repository>
+  <Registry>https://hub.docker.com/r/dls7788/easy-reader</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/zmfy/easy-Reader/issues</Support>
+  <Project>https://easyreader.ucool.uk/</Project>
+  <ReadMe>https://github.com/zmfy/easy-Reader#readme</ReadMe>
+  <Overview>
+    easy-Reader (简单书房) is a self-hosted reading server for your NAS, built for Chinese web novels and e-books.[br][br]
+    Mount your library folder, scan it in, and read or listen in any browser — or connect KOReader and other apps via OPDS.[br]
+    - TXT / EPUB / PDF / UMD, automatic encoding (GBK, BIG5, UTF-8) and chapter detection; huge TXT files open instantly[br]
+    - AI table-of-contents cleanup for TXT: body text is never sent to the AI, admin reviews before applying, one-click restore[br]
+    - Progress and bookmarks sync across devices; read aloud with AI or browser voices[br]
+    - Spoiler-free AI recap and Q&amp;A based only on what you have read[br]
+    - Multi-user with invite codes; AI providers: DeepSeek, MiniMax or local Ollama (all optional)[br][br]
+    Default login: admin / admin123 (you must change the password on first login). Then click "Scan" on the Library page.[br]
+    The library folder must be writable: GBK/BIG5 TXT files are converted to UTF-8 in place during scans.
+  </Overview>
+  <Category>MediaServer:Books</Category>
+  <WebUI>http://[IP]:[PORT:3000]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/zmfy/unraid-templates/main/templates/easy-reader.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/zmfy/easy-Reader/main/deploy/stores/common/icons/icon-512.png</Icon>
+  <ExtraParams>--add-host=host.docker.internal:host-gateway</ExtraParams>
+  <License>MIT</License>
+  <Screenshot>https://raw.githubusercontent.com/zmfy/easy-Reader/main/deploy/stores/common/screenshots/09-organize-compare.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/zmfy/easy-Reader/main/deploy/stores/common/screenshots/02-reader.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/zmfy/easy-Reader/main/deploy/stores/common/screenshots/01-library.png</Screenshot>
+  <Config Name="WebUI" Target="3000" Default="8080" Mode="tcp" Description="Web UI port" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="HTTPS" Target="3443" Default="8443" Mode="tcp" Description="Optional HTTPS port. Enable HTTPS in Settings and provide your own certificate first." Type="Port" Display="advanced" Required="false" Mask="false">8443</Config>
+  <Config Name="Books" Target="/app/books" Default="/mnt/user/books" Mode="rw" Description="Library folder (txt / epub / pdf / umd). Must be writable: GBK/BIG5 TXT files are converted to UTF-8 in place during scans." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/books</Config>
+  <Config Name="Appdata" Target="/app/data" Default="/mnt/user/appdata/easy-reader" Mode="rw" Description="Database, covers, TTS cache and secrets. Keep this folder when upgrading or migrating." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/easy-reader</Config>
+  <Config Name="TZ" Target="TZ" Default="Asia/Shanghai" Mode="" Description="Time zone" Type="Variable" Display="always" Required="false" Mask="false">Asia/Shanghai</Config>
+  <Config Name="JWT_SECRET" Target="JWT_SECRET" Default="" Mode="" Description="Token signing key. Leave empty to auto-generate one in /app/data on first start." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="TRUST_PROXY" Target="TRUST_PROXY" Default="" Mode="" Description="Set to 1 when behind one reverse proxy (Nginx Proxy Manager, SWAG...). Leave empty when exposing the port directly." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="USAGE_STATS" Target="USAGE_STATS" Default="" Mode="" Description="Set to off to disable anonymous usage statistics (random instance ID, version and CPU arch, once a day)." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+</Container>
