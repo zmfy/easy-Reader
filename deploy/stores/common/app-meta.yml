@@ -5,7 +5,7 @@ id: easy-reader
 name:
   zh: 简单书房
   en: easy-Reader
-version: 1.10.3
+version: 1.11.0
 image: dls7788/easy-reader
 architectures: [amd64, arm64]
 license: MIT            # 学习版 easy-learner 是 AGPL-3.0
