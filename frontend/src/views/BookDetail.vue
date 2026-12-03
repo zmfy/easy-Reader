@@ -25,7 +25,9 @@
                 <span class="btn-label">{{ readLabel }}</span>
               </el-button>
               <!-- 已在书架时显示状态，再点一次移出书架 -->
+              <!-- 手机上与「下载到本机」并排各占半宽；PDF 不提供离线，书架按钮仍占整行 -->
               <el-button
+                :class="{ 'half-btn': offlineCapable }"
                 :loading="shelfBusy"
                 :title="onShelf ? '点击移出书架' : '加入书架'"
                 @click="toggleShelf"
@@ -33,6 +35,14 @@
                 <component :is="onShelf ? IconCheck : IconPlus" :size="16" :stroke-width="1.75" />
                 {{ onShelf ? '已在书架' : '加入书架' }}
               </el-button>
+              <OfflineDownloadButton
+                v-if="offlineCapable"
+                :key="book.id"
+                class="half-btn"
+                :book-id="book.id"
+                :title="displayTitle"
+                :author="book.author || undefined"
+              />
             </div>
           </div>
 
@@ -232,6 +242,7 @@ import { IconChevronLeft, IconPlayerPlay, IconPlus, IconCheck, IconWand, IconLoc
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import AiFillPreviewDialog from '@/components/AiFillPreviewDialog.vue'
+import OfflineDownloadButton from '@/components/OfflineDownloadButton.vue'
 import { libraryApi } from '@/api/library'
 import { useShelfToggle } from '@/composables/useShelfToggle'
 import { deleteBookWithPrompts } from '@/composables/useBookDelete'
@@ -295,6 +306,8 @@ const { onShelf, busy: shelfBusy, refresh: refreshShelf, toggle: toggleShelf } =
 const progress = ref<ReadingProgress | null>(null)
 const readLabel = computed(() => readButtonLabel(progress.value))
 const displayTitle = computed(() => book.value?.display_title || book.value?.title || '')
+// PDF 不提供离线下载
+const offlineCapable = computed(() => !!book.value && book.value.file_format?.toLowerCase() !== 'pdf')
 
 const editForm = reactive({
   title: '',
@@ -603,10 +616,24 @@ watch(() => route.params.bookId, () => { fetchBook() })
     overflow: hidden;
   }
 
-  .cover-actions {
-    margin-top: 0;
+  /* 两列：阅读占整行，加入书架 / 下载到本机并排，按钮区不高过封面
+     （选择器加上 .cover-section：下方基础样式 .cover-actions 写在后面，同级会被它盖掉） */
+  .cover-section .cover-actions {
+    margin-top: 16px;
     align-self: end;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .cover-actions > .el-button {
+    grid-column: 1 / -1;
+  }
+
+  .cover-actions > .half-btn {
+    grid-column: auto;
+    padding-left: 6px;
+    padding-right: 6px;
   }
 
   .cover-actions :deep(.el-button) {
@@ -654,6 +681,14 @@ watch(() => route.params.bookId, () => { fetchBook() })
   .summary-text {
     font-size: 14px;
     line-height: 1.9;
+  }
+}
+
+/* 很窄的屏幕（≤360px）半宽按钮放不下「图标 + 四个字」，只留文字 */
+@media (max-width: 360px) {
+  /* :deep：下载按钮的图标在子组件里，不带本页的 scoped 属性 */
+  .cover-actions > .half-btn :deep(svg) {
+    display: none;
   }
 }
 

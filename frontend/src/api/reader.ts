@@ -7,7 +7,7 @@ export const readerApi = {
     http.get<ApiResponse<{ bookId: string } | null>>('/reader/last-read'),
 
   getChapters: (bookId: string) =>
-    http.get<ApiResponse<{ chapters: Chapter[]; format: string; pdfUsePlugin?: boolean }>>(`/reader/${bookId}/chapters`),
+    http.get<ApiResponse<{ chapters: Chapter[]; format: string; pdfUsePlugin?: boolean; version?: string }>>(`/reader/${bookId}/chapters`),
 
   getRaw: (bookId: string) =>
     http.get(`/reader/${bookId}/raw`, { responseType: 'arraybuffer' }),
@@ -15,20 +15,24 @@ export const readerApi = {
   getChapterContent: (bookId: string, index: number) =>
     http.get<ApiResponse<{ index: number; content: string }>>(`/reader/${bookId}/chapter/${index}`),
 
+  // 整本下载：从 from 起取 count 章（后端上限 100），内容与单章接口相同（已改写 EPUB 资源地址并净化）
+  getOfflineBatch: (bookId: string, from: number, count: number) =>
+    http.get<ApiResponse<{ version: string; total: number; chapters: Array<{ index: number; content: string }> }>>(`/reader/${bookId}/offline`, { params: { from, count }, timeout: 120000 }),
+
   getProgress: (bookId: string) =>
     http.get<ApiResponse<ReadingProgress>>(`/reader/${bookId}/progress`),
 
-  saveProgress: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor?: ReadingAnchor) =>
-    http.post<ApiResponse<ReadingProgress>>(`/reader/${bookId}/progress`, { chapterIndex, chapterTitle, scrollTop, ...anchor }),
+  saveProgress: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor: ReadingAnchor | undefined, readAt: string) =>
+    http.post<ApiResponse<ReadingProgress>>(`/reader/${bookId}/progress`, { chapterIndex, chapterTitle, scrollTop, ...anchor, readAt }),
 
   // 页面切到后台/关闭时使用：keepalive 保证页面卸载后请求仍会发出（axios 请求可能被中断）
-  saveProgressOnHide: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor: ReadingAnchor) => {
+  saveProgressOnHide: (bookId: string, chapterIndex: number, chapterTitle: string, scrollTop: number, anchor: ReadingAnchor, readAt: string) => {
     const token = localStorage.getItem('accessToken')
     return fetch(`/api/reader/${bookId}/progress`, {
       method: 'POST',
       keepalive: true,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ chapterIndex, chapterTitle, scrollTop, ...anchor }),
+      body: JSON.stringify({ chapterIndex, chapterTitle, scrollTop, ...anchor, readAt }),
     }).catch(() => undefined)
   },
 

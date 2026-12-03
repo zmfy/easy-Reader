@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { loginRedirectFor } from '@/utils/safe-redirect'
+import { allowOfflineEntry } from './guard'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -56,6 +57,12 @@ const router = createRouter({
       path: '/history',
       name: 'History',
       component: () => import('@/views/History.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/offline',
+      name: 'OfflineDownloads',
+      component: () => import('@/views/OfflineDownloads.vue'),
       meta: { requiresAuth: true },
     },
     {
@@ -142,7 +149,7 @@ router.beforeEach(async (to, _from, next) => {
   if (!authStore.isLoggedIn) {
     // accessToken 缺失但 refreshToken 存在时，先尝试静默刷新
     const refreshed = await authStore.tryRefresh()
-    if (!refreshed) {
+    if (!refreshed && !allowOfflineEntry(to.path, authStore.lastRefreshNetworkFailure, !!localStorage.getItem('refreshToken'))) {
       next(loginRedirectFor(to.fullPath))
       return
     }
