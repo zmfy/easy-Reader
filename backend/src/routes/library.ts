@@ -51,7 +51,8 @@ const SUPPORTED_FORMATS = ['txt', 'pdf', 'epub', 'umd'];
 
 // GET /api/library
 // status query: defaults to "normal-only" (hides duplicate + garbled).
-//   ?status=problems → only books with status in ('duplicate','garbled','damaged')
+//   ?status=problems → only books with status in ('duplicate','garbled','damaged'), or whose TOC looks broken (toc_suspect)
+//   ?status=toc_suspect → only books whose TOC looks broken (no organized version yet)
 //   ?status=garbled  → only garbled
 //   ?status=damaged  → only damaged EPUB
 //   ?status=duplicate → only duplicates
@@ -84,7 +85,9 @@ router.get('/', authMiddleware, (req: Request, res: Response) => {
   // status filter: problems/garbled/duplicate are explicit (ProblemBooks view).
   // include_dirty=true is an alias for status=all (show dirty books in mainline list).
   if (statusFilter === 'problems') {
-    whereClause += " AND status IN ('duplicate','garbled','damaged')";
+    whereClause += " AND (status IN ('duplicate','garbled','damaged') OR (toc_suspect IS NOT NULL AND NOT EXISTS (SELECT 1 FROM books o WHERE o.organized_from = books.id)))";
+  } else if (statusFilter === 'toc_suspect') {
+    whereClause += " AND (toc_suspect IS NOT NULL AND NOT EXISTS (SELECT 1 FROM books o WHERE o.organized_from = books.id))";
   } else if (statusFilter === 'damaged') {
     whereClause += " AND status = 'damaged'";
   } else if (statusFilter === 'garbled') {
@@ -474,6 +477,8 @@ router.get('/:id', authMiddleware, (req: Request, res: Response) => {
     return;
   }
   const result: Record<string, unknown> = { ...withDisplayTitle(hideFilePathForNonAdmin(req, book)) };
+  // 管理员：有整理版的原书不再提示目录问题
+  if (result.toc_suspect && db.prepare('SELECT 1 FROM books WHERE organized_from = ?').get(book.id)) result.toc_suspect = null;
   if (book.organized_from) result.organized_stale = isOrganizedStale(db, book);
   successResponse(res, result);
 });

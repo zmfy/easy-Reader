@@ -130,7 +130,7 @@ export async function buildPatternSummary(
   head.push(`【书籍】书名：${book.title}${book.author ? `；作者：${book.author}` : ''}；文件大小：${book.fileSize} 字节；总行数：${index.totalLines}；非空行：${index.nonEmptyLines}；总字数约：${totalChars}`);
   head.push('【说明】下面按「写法形状」统计全书 ≤60 字的短行。形状里 # 表示编号（中文数字 / 阿拉伯 / 全角），… 表示其后的章名或正文，·空格 / ·全角空格 为分隔符。每类给出出现次数、首末位置（行号 / 占全书字数百分比）、平均间隔（行 / 字）、均匀度（间隔越均匀越像章节标题）和头 / 中 / 尾样例。按「次数 × 均匀度」从高到低排列。');
   const chapters = await parser.getChapters();
-  head.push(`【现有规则对照】规则切出 ${chapters.length} 章；${chapters.length > 0 && chapters.every(c => /^第 \d+ 段$/.test(c.title)) ? '已退回按「第 N 段」均分（说明规则没认出标题）' : '未退回「第 N 段」'}；前几个规则标题：${chapters.slice(0, 8).map(c => `「${c.title}」`).join('')}`);
+  head.push(`【现有规则对照】规则切出 ${chapters.length} 章；${parser.usedSegmentFallback ? '已退回按「第 N 段」均分（说明规则没认出标题）' : '未退回「第 N 段」'}；前几个规则标题：${chapters.slice(0, 8).map(c => `「${c.title}」`).join('')}`);
   const header = head.join('\n');
 
   const sections: string[] = [];
