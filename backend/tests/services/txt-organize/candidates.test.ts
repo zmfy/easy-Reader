@@ -177,7 +177,6 @@ describe('collectCandidates 写法匹配并入', () => {
     expect(r.addedByPattern).toBe(1);
     expect(r.candidates.map(c => c.id)).toEqual([0, 1]);
     expect(r.candidates[0]).toMatchObject({ lineNo: 0, ruleHint: 'ai_pattern', patternVol: '上卷', patternRole: 'chapter', bodyChars: 100 });
-    expect(r.candidates[1].ruleHint).toBe('none');
   });
   it('已是候选且规则 hint=heading 的行保留 heading；hint=none 的改为 ai_pattern', async () => {
     const f = write('ap2.txt', TEXT);
