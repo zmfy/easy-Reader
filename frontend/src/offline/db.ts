@@ -90,6 +90,13 @@ export function openOfflineDb(userId?: string): Promise<IDBPDatabase<OfflineSche
   return conn
 }
 
+// 新建一本书的本机记录（阅读器自动缓存与整本下载共用，计数从 0 开始，由 putChapter 累加）
+export function newOfflineBook(
+  b: Pick<OfflineBook, 'bookId' | 'title' | 'author' | 'format' | 'version' | 'chapters' | 'mode' | 'lastReadAt'>,
+): OfflineBook {
+  return { ...b, totalChapters: b.chapters.length, downloadedChapters: 0, bytes: 0 }
+}
+
 export async function getBook(bookId: string): Promise<OfflineBook | undefined> {
   const db = await openOfflineDb()
   return db ? db.get('books', bookId) : undefined

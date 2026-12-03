@@ -17,6 +17,20 @@ describe('workboxOptions', () => {
     for (const p of ['/continue', '/reader/abc', '/library', '/apiary']) expect(deny.some(r => r.test(p))).toBe(false)
     expect(workboxOptions.globIgnores).toContain('pdfjs/**')
     expect(workboxOptions.navigateFallback).toBe('index.html')
-    expect('runtimeCaching' in workboxOptions).toBe(false)
+  })
+
+  it('asset 地址走 reader-assets CacheFirst，其它 /api 不缓存', () => {
+    const rules = workboxOptions.runtimeCaching
+    expect(rules).toHaveLength(1)
+    const [rule] = rules
+    expect(rule.handler).toBe('CacheFirst')
+    expect(rule.options.cacheName).toBe('reader-assets')
+    expect(rule.options.expiration.maxEntries).toBe(5000)
+    expect(rule.options.cacheableResponse.statuses).toEqual([200])
+    const match = (path: string) => rule.urlPattern({ url: new URL(path, 'https://nas.example') } as any)
+    expect(match('/api/reader/b1/asset/OEBPS/images/a.jpg')).toBe(true)
+    for (const p of ['/api/reader/b1/chapter/3', '/api/reader/b1/offline', '/api/reader/b1/chapters', '/api/v1/auth/me', '/covers/a.jpg', '/api/reader/asset/x']) {
+      expect(match(p)).toBe(false)
+    }
   })
 })

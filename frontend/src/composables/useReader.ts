@@ -4,7 +4,7 @@ import type { Chapter, Bookmark, ReadingProgress, ReadingAnchor } from '@/types'
 import { ElMessage } from 'element-plus'
 import {
   getBook, putBook, patchBook, getChapter, putChapter, deleteBookData, evictAutoBooks,
-  listOutbox, putBookmarksSnapshot, getBookmarksSnapshot, type OfflineBook,
+  listOutbox, putBookmarksSnapshot, getBookmarksSnapshot, newOfflineBook, type OfflineBook,
 } from '@/offline/db'
 import { saveProgressWithOutbox, flushOutbox, type SaveResult } from '@/offline/outbox'
 import { bookReplacedBy, isBookGone, isNetworkFailure, isFileUnavailable } from '@/offline/errors'
@@ -79,10 +79,10 @@ export function useReader(bookId: string) {
       if (old.fullStatus === 'outdated') offlineNotice.value = { kind: 'outdated' }
     } else {
       if (old) await deleteBookData(bookId)
-      const book: OfflineBook = {
+      const book = newOfflineBook({
         bookId, title: bookMeta?.title ?? old?.title ?? '', author: bookMeta?.author ?? old?.author,
-        version, ...base, downloadedChapters: 0, bytes: 0, mode: old?.mode ?? 'auto',
-      }
+        version, chapters: base.chapters, format: base.format, lastReadAt: now, mode: old?.mode ?? 'auto',
+      })
       if (old?.mode === 'full') {
         book.fullStatus = 'outdated'
         offlineNotice.value = { kind: 'outdated' }

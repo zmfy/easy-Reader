@@ -55,6 +55,7 @@ declare module 'vue' {
     InstallHelpDialog: typeof import('./components/InstallHelpDialog.vue')['default']
     LibraryManageCard: typeof import('./components/LibraryManageCard.vue')['default']
     NotificationBell: typeof import('./components/NotificationBell.vue')['default']
+    OfflineDownloadButton: typeof import('./components/OfflineDownloadButton.vue')['default']
     OfflineNotice: typeof import('./components/OfflineNotice.vue')['default']
     OpdsBookDialog: typeof import('./components/OpdsBookDialog.vue')['default']
     OpdsSourceDialog: typeof import('./components/OpdsSourceDialog.vue')['default']

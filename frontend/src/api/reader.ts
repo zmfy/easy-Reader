@@ -15,6 +15,10 @@ export const readerApi = {
   getChapterContent: (bookId: string, index: number) =>
     http.get<ApiResponse<{ index: number; content: string }>>(`/reader/${bookId}/chapter/${index}`),
 
+  // 整本下载：从 from 起取 count 章（后端上限 100），内容与单章接口相同（已改写 EPUB 资源地址并净化）
+  getOfflineBatch: (bookId: string, from: number, count: number) =>
+    http.get<ApiResponse<{ version: string; total: number; chapters: Array<{ index: number; content: string }> }>>(`/reader/${bookId}/offline`, { params: { from, count }, timeout: 120000 }),
+
   getProgress: (bookId: string) =>
     http.get<ApiResponse<ReadingProgress>>(`/reader/${bookId}/progress`),
 
