@@ -87,6 +87,17 @@ describe('离线阅读后端', () => {
   it('duplicate 但取代者不存在 → 照常可读（不报 BOOK_REPLACED）', async () => {
     expect((await fetch(`${base}/reader/gone/chapters`)).status).toBe(200);
   });
+  it('书籍文件暂时不在（如 NAS 未挂载）→ 404 FILE_UNAVAILABLE；书籍记录不存在仍是 RESOURCE_NOT_FOUND', async () => {
+    fs.unlinkSync(TXT_PATH);
+    for (const url of ['/reader/t1/chapters', '/reader/t1/chapter/0', '/reader/t1/offline', '/reader/t1/raw']) {
+      const res = await fetch(base + url);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ code: 'FILE_UNAVAILABLE', message: '文件不存在' });
+    }
+    const missing = await fetch(`${base}/reader/no-such-book/chapters`);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
+  });
 });
 
 describe('进度 readAt 先后判断', () => {

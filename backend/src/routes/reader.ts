@@ -34,9 +34,10 @@ function findReadableBook(bookId: string, req: Request, res: Response): Book | n
   if (!book || (book.status === 'pending_review' && req.user?.role !== 'admin')) {
     errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '书籍不存在'); return null;
   }
+  // 书籍记录在、文件暂时不在（如 NAS 未挂载）：用 FILE_UNAVAILABLE 与「书不存在」区分，客户端据此保留离线缓存
   const realPath = resolveBookRealPath(book);
   if (!realPath) {
-    errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '文件不存在');
+    errorResponse(res, 404, 'FILE_UNAVAILABLE', '文件不存在');
     return null;
   }
   // 后续所有打开都用校验过的真实路径，避免校验后再跟随（被替换的）符号链接
@@ -151,7 +152,7 @@ router.get('/:bookId/asset/*', async (req: Request, res: Response) => {
 router.get('/:bookId/raw', authMiddleware, (req: Request, res: Response) => {
   const book = findReadableBook(req.params.bookId, req, res);
   if (!book) return;
-  if (!fs.existsSync(book.file_path)) { errorResponse(res, 404, 'RESOURCE_NOT_FOUND', '文件不存在'); return; }
+  if (!fs.existsSync(book.file_path)) { errorResponse(res, 404, 'FILE_UNAVAILABLE', '文件不存在'); return; }
 
   const mimeMap: Record<string, string> = {
     pdf: 'application/pdf',

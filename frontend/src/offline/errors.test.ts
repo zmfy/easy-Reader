@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bookReplacedBy, isBookGone, isNetworkFailure } from '@/offline/errors'
+import { bookReplacedBy, isBookGone, isNetworkFailure, isFileUnavailable } from '@/offline/errors'
 
 const resp = (status: number, code: string, data?: unknown) => ({ isAxiosError: true, response: { status, data: { code, data } } })
 
@@ -16,6 +16,12 @@ describe('offline errors', () => {
     expect(isBookGone(resp(404, 'OTHER'))).toBe(false)
     expect(isBookGone(resp(409, 'BOOK_REPLACED'))).toBe(false)
     expect(isBookGone(undefined)).toBe(false)
+  })
+  it('isFileUnavailable：仅 404 FILE_UNAVAILABLE，且不算书已删除', () => {
+    expect(isFileUnavailable(resp(404, 'FILE_UNAVAILABLE'))).toBe(true)
+    expect(isBookGone(resp(404, 'FILE_UNAVAILABLE'))).toBe(false)
+    expect(isFileUnavailable(resp(404, 'RESOURCE_NOT_FOUND'))).toBe(false)
+    expect(isFileUnavailable(null)).toBe(false)
   })
   it('isNetworkFailure 透传', () => {
     expect(isNetworkFailure({ isAxiosError: true, code: 'ERR_NETWORK' })).toBe(true)

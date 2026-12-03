@@ -16,7 +16,7 @@ import { readerApi } from '@/api/reader'
 import { prefetchAfter } from '@/offline/prefetch'
 import { ElMessage } from 'element-plus'
 import { useReader } from '@/composables/useReader'
-import { putBook, putChapter, getBook, getChapter, putOutbox, deleteUserDb, type OfflineBook } from '@/offline/db'
+import { putBook, putChapter, getBook, getChapter, putOutbox, listOutbox, deleteUserDb, type OfflineBook } from '@/offline/db'
 
 const api = readerApi as unknown as Record<string, ReturnType<typeof vi.fn>>
 const netErr = () => ({ isAxiosError: true, code: 'ERR_NETWORK' })
@@ -142,6 +142,82 @@ describe('useReader 本机优先', () => {
     await r.loadProgress()
     expect(r.progress.value).toMatchObject({ chapterIndex: 7, paragraphIndex: 3, paragraphOffset: 12 })
     expect(r.currentChapterIndex.value).toBe(7)
+  })
+
+  it('404 RESOURCE_NOT_FOUND（书已删除）→ 删除本机数据，offlineNotice gone', async () => {
+    await putBook(book({ mode: 'full', fullStatus: 'done' }))
+    await putChapter('b1', 0, 'a')
+    api.getChapters.mockRejectedValue(httpErr(404, 'RESOURCE_NOT_FOUND', undefined, '书籍不存在'))
+    const r = useReader('b1')
+    expect(await r.loadChapters()).toBe(false)
+    expect(await getBook('b1')).toBeUndefined()
+    expect(await getChapter('b1', 0)).toBeUndefined()
+    expect(r.offlineNotice.value).toEqual({ kind: 'gone' })
+  })
+
+  it('404 FILE_UNAVAILABLE（文件暂时不在）+ 本机已下载 → 从本机打开，什么都不删', async () => {
+    await putBook(book({ mode: 'full', fullStatus: 'done' }))
+    await putChapter('b1', 2, 'two')
+    await putOutbox({ bookId: 'b1', chapterIndex: 2, chapterTitle: '', scrollTop: 0, paragraphIndex: 0, paragraphOffset: 0, readAt: '2026-12-02T08:00:00.000Z' })
+    const unavailable = httpErr(404, 'FILE_UNAVAILABLE', undefined, '文件不存在')
+    api.getChapters.mockRejectedValue(unavailable)
+    api.getChapterContent.mockRejectedValue(unavailable)
+    const r = useReader('b1')
+    expect(await r.loadChapters()).toBe(true)
+    expect(r.chapters.value).toHaveLength(10)
+    expect(await r.loadChapter(2)).toBe(true)
+    expect(r.currentContent.value).toBe('two')
+    expect(await r.loadChapter(3)).toBe(false)
+    expect(r.loadError.value).toBe('文件不存在')
+    expect(r.offlineNotice.value?.kind).not.toBe('gone')
+    expect(await getBook('b1')).toMatchObject({ mode: 'full', fullStatus: 'done' })
+    expect(await getChapter('b1', 2)).toBe('two')
+    expect(await listOutbox()).toHaveLength(1)
+  })
+
+  it('404 FILE_UNAVAILABLE + 本机没有 → 显示原有错误信息', async () => {
+    api.getChapters.mockRejectedValue(httpErr(404, 'FILE_UNAVAILABLE', undefined, '文件不存在'))
+    const r = useReader('b1')
+    expect(await r.loadChapters()).toBe(false)
+    expect(r.loadError.value).toBe('文件不存在')
+    expect(r.offlineNotice.value).toBeNull()
+  })
+
+  it('断网打开恢复本机 outbox 位置，没动就关闭 → 不重新保存（outbox 保持原 readAt）', async () => {
+    const oldReadAt = '2026-12-02T08:00:00.000Z'
+    await putBook(book())
+    await putOutbox({ bookId: 'b1', chapterIndex: 7, chapterTitle: '第8章', scrollTop: 0, paragraphIndex: 3, paragraphOffset: 12, readAt: oldReadAt })
+    api.getChapters.mockRejectedValue(netErr())
+    api.getProgress.mockRejectedValue(netErr())
+    api.saveProgress.mockRejectedValue(netErr())
+    const r = useReader('b1')
+    await r.loadChapters()
+    await r.loadProgress()
+    expect(r.currentChapterIndex.value).toBe(7)
+    await r.saveProgress(500, { paragraphIndex: 3, paragraphOffset: 40 })  // 滚动模式关闭：同一段
+    await r.saveProgress(0)                                                // 瀑布流关闭：不带位置
+    r.saveProgressOnHide(500, { paragraphIndex: 3, paragraphOffset: 40 })
+    await new Promise(res => setTimeout(res, 20))
+    const list = await listOutbox()
+    expect(list).toHaveLength(1)
+    expect(list[0].readAt).toBe(oldReadAt)
+    expect(api.saveProgressOnHide).not.toHaveBeenCalled()
+    // 真正移动后照常保存
+    await r.saveProgress(0, { paragraphIndex: 9, paragraphOffset: 0 })
+    expect((await listOutbox())[0]).toMatchObject({ paragraphIndex: 9 })
+  })
+
+  it('断网打开恢复本机最后位置（lastProgress），没动就关闭 → 不产生新的 outbox', async () => {
+    await putBook(book({ lastProgress: { chapterIndex: 5, chapterTitle: '', scrollTop: 0, paragraphIndex: 2, paragraphOffset: 0, readAt: '2026-12-01T00:00:00.000Z' } }))
+    api.getChapters.mockRejectedValue(netErr())
+    api.getProgress.mockRejectedValue(netErr())
+    const r = useReader('b1')
+    await r.loadChapters()
+    await r.loadProgress()
+    expect(r.currentChapterIndex.value).toBe(5)
+    await r.saveProgress(100, { paragraphIndex: 2, paragraphOffset: 7 })
+    expect(await listOutbox()).toEqual([])
+    expect(api.saveProgress).not.toHaveBeenCalled()
   })
 
   it('断网加书签 → 提示需要联网，不抛异常', async () => {
