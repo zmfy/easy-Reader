@@ -59,7 +59,7 @@ class InvalidBatch extends Error {}
 class AiCallFailed extends Error {}
 
 /** AI 服务商的内容审核拦截了输入或输出（如 MiniMax 的 new_sensitive）：同样内容重试必然失败，改为拆批定位 */
-class ContentBlocked extends Error {}
+export class ContentBlocked extends Error {}
 
 /** 内容审核拦截的错误特征 */
 const CONTENT_BLOCKED_PATTERN = /new_sensitive/;
