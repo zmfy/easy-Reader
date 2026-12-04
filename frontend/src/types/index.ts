@@ -171,6 +171,8 @@ export interface ReaderSettings {
   lineHeight: number
   pageWidth: number       // 20–98 (percentage of container width)
   theme: ReaderTheme
+  /** 最近用的浅色主题：「夜间」按钮切回日间时回到它 */
+  dayTheme?: ReaderTheme
   backgroundColor: string
   fontColor: string
   pageMode: 'scroll' | 'waterfall'
