@@ -17,14 +17,18 @@ export function nightToggleTheme(theme: ReaderTheme): ReaderTheme {
   return isDarkReaderTheme(theme) ? 'indigo' : 'night'
 }
 
-/** 已移除的阅读主题（如旧版「护眼绿」）迁移到默认的靛青，配色一并替换 */
+/**
+ * 已移除的阅读主题（如旧版「护眼绿」）迁移到默认的靛青，配色一并替换；
+ * 现有主题若保存的是旧版配色（主题调过色），换成当前配色
+ */
 export function migrateReaderTheme<T extends { theme: string; backgroundColor: string; fontColor: string }>(
   settings: T,
   themes: Record<string, { backgroundColor: string; fontColor: string }>,
 ): T {
-  if (settings.theme in themes) return settings
-  const t = themes.indigo
-  return { ...settings, theme: 'indigo', backgroundColor: t.backgroundColor, fontColor: t.fontColor }
+  const known = settings.theme in themes
+  const t = known ? themes[settings.theme] : themes.indigo
+  if (known && settings.backgroundColor === t.backgroundColor && settings.fontColor === t.fontColor) return settings
+  return { ...settings, theme: known ? settings.theme : 'indigo', backgroundColor: t.backgroundColor, fontColor: t.fontColor }
 }
 
 const DARK_ON_ACCENT = '#1a2440'
@@ -66,7 +70,7 @@ function mixWithWhite(hex: string, ratio: number): string {
  * 强调色、悬停 / 按下底色。默认的「靛青」与网站靛青主题同色；其他阅读主题由背景色与文字色派生。
  * 强调色跟随网站主题的 --accent，深色阅读主题上提亮以保证对比度。
  */
-export function readerPalette(theme: ReaderTheme, paperBg: string, text: string, siteAccent?: string): Record<string, string> {
+export function readerPalette(theme: ReaderTheme, paperBg: string, text: string, siteAccent?: string, pageBg?: string): Record<string, string> {
   // siteAccent：站点主题 --accent 的十六进制值，用来算 accent 底上的文字色；缺省时浅色主题用站点的 --on-accent、深色主题用深色字
   const onAccent = (dark: boolean) => {
     if (!siteAccent) return dark ? DARK_ON_ACCENT : 'var(--on-accent)'
@@ -110,8 +114,8 @@ export function readerPalette(theme: ReaderTheme, paperBg: string, text: string,
   const dark = isDarkReaderTheme(theme)
   const accent = dark ? 'color-mix(in srgb, var(--accent) 55%, #ffffff)' : 'var(--accent)'
   return {
-    // 外围比纸张略向文字色偏移：浅色主题略深、深色主题略浅
-    '--reader-page-bg': `color-mix(in srgb, ${paperBg} 92%, ${text})`,
+    // 外围：主题给定的同色系深一档颜色；没给时比纸张略向文字色偏移
+    '--reader-page-bg': pageBg ?? `color-mix(in srgb, ${paperBg} 92%, ${text})`,
     '--reader-paper-bg': paperBg,
     '--reader-text': text,
     '--reader-text-secondary': `color-mix(in srgb, ${text} 55%, transparent)`,

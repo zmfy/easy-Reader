@@ -22,17 +22,19 @@ const defaultSettings: ReaderSettings = {
   tapPaging: true,
 }
 
-export const themes: Record<ReaderTheme, { backgroundColor: string; fontColor: string; label: string }> = {
+// backgroundColor：纸张（阅读区）颜色；pageBg：纸张外围颜色，取同色系更深一档（深色主题也比纸张暗），
+// 切换主题时阅读区和外围一起换色。靛青、墨水屏用 utils/reader-style.ts 里的固定配色
+export const themes: Record<ReaderTheme, { backgroundColor: string; fontColor: string; pageBg?: string; label: string }> = {
   'indigo':      { backgroundColor: '#ffffff',  fontColor: '#1a2440', label: '靛青' },
-  'white':       { backgroundColor: '#FFFFFF',  fontColor: '#333333', label: '白昼' },
-  'eye-care':    { backgroundColor: '#FFFDF0',  fontColor: '#4a4a4a', label: '护眼' },
-  'night':       { backgroundColor: '#0b1020',  fontColor: '#c9d3ea', label: '夜间' },
-  'dark':        { backgroundColor: '#1a1a1a',  fontColor: '#d0d0d0', label: '深黑' },
-  'light-green': { backgroundColor: '#f0f8f0',  fontColor: '#2d4a2d', label: '浅绿' },
-  'light-blue':  { backgroundColor: '#eef4ff',  fontColor: '#1a3366', label: '浅蓝' },
-  'light-gray':  { backgroundColor: '#f5f5f5',  fontColor: '#333333', label: '浅灰' },
-  'light-yellow':{ backgroundColor: '#fdf8e0',  fontColor: '#4a3a1a', label: '浅黄' },
-  'light-brown': { backgroundColor: '#f5ebe0',  fontColor: '#4a2e1a', label: '浅棕' },
+  'white':       { backgroundColor: '#ffffff',  fontColor: '#333333', pageBg: '#ededed', label: '白昼' },
+  'eye-care':    { backgroundColor: '#f7f1df',  fontColor: '#4a4a4a', pageBg: '#e8dfc4', label: '护眼' },
+  'night':       { backgroundColor: '#151c30',  fontColor: '#c9d3ea', pageBg: '#0b1020', label: '夜间' },
+  'dark':        { backgroundColor: '#1f1f1f',  fontColor: '#d0d0d0', pageBg: '#141414', label: '深黑' },
+  'light-green': { backgroundColor: '#e0efe0',  fontColor: '#2d4a2d', pageBg: '#c8dfc9', label: '浅绿' },
+  'light-blue':  { backgroundColor: '#e2ecf8',  fontColor: '#1a3366', pageBg: '#cadaee', label: '浅蓝' },
+  'light-gray':  { backgroundColor: '#f0f0f0',  fontColor: '#333333', pageBg: '#dedede', label: '浅灰' },
+  'light-yellow':{ backgroundColor: '#f5ebc8',  fontColor: '#4a3a1a', pageBg: '#e6d7a8', label: '浅黄' },
+  'light-brown': { backgroundColor: '#f0e4d4',  fontColor: '#4a2e1a', pageBg: '#e0cdb6', label: '浅棕' },
   // 墨水屏：纯黑白、无动画阴影，点屏幕两侧瞬间翻页（见 utils/reader-style.ts、Reader.vue）
   'eink':        { backgroundColor: '#ffffff',  fontColor: '#000000', label: '墨水屏' },
 }
