@@ -2,7 +2,7 @@
 # 发版时把下面的版本号改成新版本（app-meta.yml 里的 version 同步改）
 services:
   easy-reader:
-    image: dls7788/easy-reader:1.11.1
+    image: dls7788/easy-reader:1.11.2
     container_name: easy-reader
     restart: unless-stopped
     ports:
