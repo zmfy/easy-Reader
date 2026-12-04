@@ -169,7 +169,7 @@ export interface ReaderSettings {
   fontSize: number
   letterSpacing: number
   lineHeight: number
-  pageWidth: number       // 20–98 (percentage of container width)
+  pageWidth: number       // 20–90 (percentage of screen width)
   theme: ReaderTheme
   /** 最近用的浅色主题：「夜间」按钮切回日间时回到它 */
   dayTheme?: ReaderTheme

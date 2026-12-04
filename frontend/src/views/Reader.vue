@@ -280,7 +280,7 @@
         <!-- 页面宽度 -->
         <div class="setting-group">
           <div class="setting-label">页面宽度 {{ readerStore.settings.pageWidth }}%</div>
-          <el-slider v-model="readerStore.settings.pageWidth" :min="20" :max="98" :step="2" @change="saveSettings" />
+          <el-slider v-model="readerStore.settings.pageWidth" :min="20" :max="MAX_PAGE_WIDTH" :step="2" @change="saveSettings" />
         </div>
 
         <!-- 字体 -->
@@ -664,9 +664,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => themeObserver?.disconnect())
 
+// 页面宽度上限：再宽右侧工具栏就放不下了
+const MAX_PAGE_WIDTH = 90
+
 const readerStyle = computed(() => ({
-  // 纸张宽度：「页面宽度」百分比（占整个屏幕宽度）；顶栏与工具栏定位共用
-  '--paper-w': `${readerStore.settings.pageWidth}%`,
+  // 纸张宽度：「页面宽度」占屏幕宽度的百分比（最大 90%），并给右侧工具栏留出位置；顶栏与工具栏定位共用
+  '--paper-w': `min(${Math.min(readerStore.settings.pageWidth, MAX_PAGE_WIDTH)}%, calc(100% - 152px))`,
   ...readerPalette(readerStore.settings.theme, readerStore.settings.backgroundColor, readerStore.settings.fontColor, siteAccent.value, readerStore.themes[readerStore.settings.theme]?.pageBg),
   color: 'var(--reader-text)',
 }))
@@ -1752,8 +1755,7 @@ onUnmounted(() => {
 .side-tools {
   position: fixed;
   top: 50%;
-  /* 放在纸张右外侧；纸张太宽放不下时贴屏幕右边，落在纸张右侧留白（72px）里，不压正文 */
-  left: min(calc(50% + var(--paper-w) / 2 + 16px), calc(100% - 64px));
+  left: calc(50% + var(--paper-w) / 2 + 16px);
   transform: translateY(-50%);
   z-index: 30;
   display: flex;
