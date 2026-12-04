@@ -1,7 +1,4 @@
 {
-    "port-config": {
-        "protocol-file": "EasyReader.sc"
-    },
     "data-share": {
         "shares": [
             {

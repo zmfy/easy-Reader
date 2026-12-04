@@ -30,6 +30,12 @@ describe('readerPalette', () => {
     expect(p['--reader-accent']).toBe('var(--accent)')
   })
 
+  it('uses the theme page colour for the surrounding area when given', () => {
+    const p = readerPalette('light-green', '#e3efe3', '#2d4a2d', undefined, '#cde0ce')
+    expect(p['--reader-page-bg']).toBe('#cde0ce')
+    expect(p['--reader-paper-bg']).toBe('#e3efe3')
+  })
+
   it('lightens the accent and deepens the shadow on dark themes', () => {
     const light = readerPalette('white', '#FFFFFF', '#333333')
     const dark = readerPalette('night', '#0b1020', '#c9d3ea')
@@ -103,6 +109,11 @@ describe('migrateReaderTheme', () => {
   it('keeps a known theme untouched', () => {
     const s = { theme: 'night', backgroundColor: '#0b1020', fontColor: '#c9d3ea' }
     expect(migrateReaderTheme(s, themes)).toBe(s)
+  })
+
+  it('refreshes colours saved from an older palette of a known theme', () => {
+    const s = { theme: 'night', backgroundColor: '#000000', fontColor: '#ffffff', fontSize: 22 }
+    expect(migrateReaderTheme(s, themes)).toEqual({ theme: 'night', backgroundColor: '#0b1020', fontColor: '#c9d3ea', fontSize: 22 })
   })
 })
 

@@ -732,7 +732,7 @@ onBeforeUnmount(() => themeObserver?.disconnect())
 const readerStyle = computed(() => ({
   // 纸张宽度：「页面宽度」百分比，最宽 1120px，并给右侧工具栏留出位置；顶栏与工具栏定位共用
   '--paper-w': `min(${readerStore.settings.pageWidth}%, 1120px, calc(100% - 152px))`,
-  ...readerPalette(readerStore.settings.theme, readerStore.settings.backgroundColor, readerStore.settings.fontColor, siteAccent.value),
+  ...readerPalette(readerStore.settings.theme, readerStore.settings.backgroundColor, readerStore.settings.fontColor, siteAccent.value, readerStore.themes[readerStore.settings.theme]?.pageBg),
   // 划线底色：日间浅黄，夜间半透明暖色
   '--reader-hl-bg': isDarkReaderTheme(readerStore.settings.theme) ? 'rgba(255, 190, 90, 0.26)' : '#fff1a8',
   color: 'var(--reader-text)',

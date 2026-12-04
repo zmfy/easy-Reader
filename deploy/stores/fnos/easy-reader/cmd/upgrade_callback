@@ -1,12 +1,2 @@
 #!/bin/bash
-. "$(dirname "$0")/common"
-
-if [ -f "${ENV_BACKUP}" ]; then
-    cp "${ENV_BACKUP}" "${ENV_FILE}"
-    rm -f "${ENV_BACKUP}"
-else
-    echo "BOOKS_DIR=$(resolve_books_dir)" > "${ENV_FILE}"
-fi
-mkdir -p "${TRIM_PKGVAR}/data" 2>/dev/null || true
-log "升级完成：$(cat "${ENV_FILE}")"
 exit 0

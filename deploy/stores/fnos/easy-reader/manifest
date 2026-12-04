@@ -1,5 +1,5 @@
 appname         = easy-reader
-version         = 1.10.3
+version         = 1.11.1
 display_name    = 简单书房
 desc            = 自托管的 NAS 小说阅读器：TXT 目录 AI 整理、听书、多端同步。支持 TXT / EPUB / PDF / UMD，自动识别编码和章节；进度、书签跨设备同步；AI 语音听书；AI 前情提要与问书（不剧透）；OPDS 连接 KOReader 等阅读 App。书和阅读数据只留在你自己的 NAS 上。
 platform        = x86
@@ -12,5 +12,5 @@ desktop_uidir   = ui
 desktop_applaunchname = easy-reader.Application
 service_port    = 8380
 checkport       = true
-changelog       = 手机上书籍详情、页面标题栏的按钮不再挤成两行；问题书籍表格能看到书名；扫描批次详情显示用户名
+changelog       = 阅读主题：彩色主题的阅读区有明显底色，外围用同色系深一档的颜色，换主题一眼能看出
 checksum        = 
