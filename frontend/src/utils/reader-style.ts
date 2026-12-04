@@ -12,9 +12,10 @@ export function isEinkTheme(theme: ReaderTheme): boolean {
   return theme === 'eink'
 }
 
-/** 工具栏「夜间」按钮：浅色主题切到夜间，深色主题切回默认的靛青 */
-export function nightToggleTheme(theme: ReaderTheme): ReaderTheme {
-  return isDarkReaderTheme(theme) ? 'indigo' : 'night'
+/** 工具栏「夜间」按钮：浅色主题切到夜间；深色主题切回进夜间前的浅色主题（dayTheme），没有记录时回靛青 */
+export function nightToggleTheme(theme: ReaderTheme, dayTheme?: ReaderTheme): ReaderTheme {
+  if (!isDarkReaderTheme(theme)) return 'night'
+  return dayTheme && !isDarkReaderTheme(dayTheme) ? dayTheme : 'indigo'
 }
 
 /**

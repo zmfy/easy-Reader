@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { ReaderSettings, ReaderTheme } from '@/types'
 import { settingsApi } from '@/api/settings'
-import { migrateReaderTheme } from '@/utils/reader-style'
+import { isDarkReaderTheme, migrateReaderTheme } from '@/utils/reader-style'
 
 // 默认阅读样式：靛青（与网站靛青主题同色）、Noto Serif SC 20px、行高 1.8
 export const DEFAULT_READER_FONT = 'Noto Serif SC'
@@ -91,7 +91,8 @@ export const useReaderStore = defineStore('reader', () => {
 
   function applyTheme(theme: ReaderTheme) {
     const t = themes[theme]
-    updateSettings({ theme, backgroundColor: t.backgroundColor, fontColor: t.fontColor })
+    const day = isDarkReaderTheme(theme) ? {} : { dayTheme: theme }
+    updateSettings({ theme, ...day, backgroundColor: t.backgroundColor, fontColor: t.fontColor })
   }
 
   return { settings, themes, fontOptions, loadPrefs, updateSettings, resetSettings, applyTheme }

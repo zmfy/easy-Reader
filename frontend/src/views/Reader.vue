@@ -55,7 +55,7 @@
         <button class="dock-btn" aria-label="学习导图" @click="openBookMap"><IconSitemap :size="22" :stroke-width="1.75" /><span>导图</span></button>
         <button v-if="listenAvailable" class="dock-btn" :class="{ on: listenActive }" :aria-label="ttsReady ? '听书（MiniMax AI 语音）' : '听书（浏览器语音）'" @click="toggleListen"><IconHeadphones :size="22" :stroke-width="1.75" /><span>听书</span><i v-if="ttsReady" class="ai-badge">AI</i></button>
         <button v-if="aiReady" class="dock-btn" aria-label="问书（AI）" @click="openAsk"><IconSparkles :size="22" :stroke-width="1.75" /><span>问书</span></button>
-        <button class="dock-btn" :aria-label="nightMode ? '切换到日间（靛青）' : '切换到夜间'" @click="toggleNight"><component :is="nightMode ? IconSun : IconMoon" :size="22" :stroke-width="1.75" /><span>{{ nightMode ? '日间' : '夜间' }}</span></button>
+        <button class="dock-btn" :aria-label="nightMode ? '切换到日间' : '切换到夜间'" @click="toggleNight"><component :is="nightMode ? IconSun : IconMoon" :size="22" :stroke-width="1.75" /><span>{{ nightMode ? '日间' : '夜间' }}</span></button>
         <button class="dock-btn" aria-label="阅读设置" @click="settingsPanelVisible = true"><IconSettings :size="22" :stroke-width="1.75" /><span>设置</span></button>
       </nav>
 
@@ -93,8 +93,8 @@
             </el-tooltip>
           </template>
           <span class="side-sep" />
-          <el-tooltip :content="nightMode ? '切换到日间（靛青）' : '切换到夜间'" placement="left" :show-after="300">
-            <button class="side-tool" :aria-label="nightMode ? '切换到日间（靛青）' : '切换到夜间'" @click="toggleNight"><component :is="nightMode ? IconSun : IconMoon" :size="20" :stroke-width="1.75" /></button>
+          <el-tooltip :content="nightMode ? '切换到日间' : '切换到夜间'" placement="left" :show-after="300">
+            <button class="side-tool" :aria-label="nightMode ? '切换到日间' : '切换到夜间'" @click="toggleNight"><component :is="nightMode ? IconSun : IconMoon" :size="20" :stroke-width="1.75" /></button>
           </el-tooltip>
           <el-tooltip content="阅读设置" placement="left" :show-after="300">
             <button class="side-tool" aria-label="阅读设置" @click="settingsPanelVisible = true"><IconSettings :size="20" :stroke-width="1.75" /></button>
@@ -301,7 +301,7 @@
         <!-- 字号 -->
         <div class="setting-group">
           <div class="setting-label">字号 {{ readerStore.settings.fontSize }}px</div>
-          <el-slider v-model="readerStore.settings.fontSize" :min="14" :max="30" @change="saveSettings" />
+          <el-slider v-model="readerStore.settings.fontSize" :min="14" :max="48" @change="saveSettings" />
         </div>
 
         <!-- 行高 -->
@@ -319,7 +319,7 @@
         <!-- 页面宽度 -->
         <div class="setting-group">
           <div class="setting-label">页面宽度 {{ readerStore.settings.pageWidth }}%</div>
-          <el-slider v-model="readerStore.settings.pageWidth" :min="20" :max="98" :step="2" @change="saveSettings" />
+          <el-slider v-model="readerStore.settings.pageWidth" :min="20" :max="MAX_PAGE_WIDTH" :step="2" @change="saveSettings" />
         </div>
 
         <!-- 字体 -->
@@ -729,9 +729,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => themeObserver?.disconnect())
 
+// 页面宽度上限：再宽右侧工具栏就放不下了
+const MAX_PAGE_WIDTH = 90
+
 const readerStyle = computed(() => ({
-  // 纸张宽度：「页面宽度」百分比，最宽 1120px，并给右侧工具栏留出位置；顶栏与工具栏定位共用
-  '--paper-w': `min(${readerStore.settings.pageWidth}%, 1120px, calc(100% - 152px))`,
+  // 纸张宽度：「页面宽度」占屏幕宽度的百分比（最大 90%），并给右侧工具栏留出位置；顶栏与工具栏定位共用
+  '--paper-w': `min(${Math.min(readerStore.settings.pageWidth, MAX_PAGE_WIDTH)}%, calc(100% - 152px))`,
   ...readerPalette(readerStore.settings.theme, readerStore.settings.backgroundColor, readerStore.settings.fontColor, siteAccent.value, readerStore.themes[readerStore.settings.theme]?.pageBg),
   // 划线底色：日间浅黄，夜间半透明暖色
   '--reader-hl-bg': isDarkReaderTheme(readerStore.settings.theme) ? 'rgba(255, 190, 90, 0.26)' : '#fff1a8',
@@ -1826,10 +1829,11 @@ watch(() => reader.currentContent.value, () => {
   nextTick(() => listen.restartFromChapterTop())
 })
 
-// 「夜间」按钮：浅色主题切到夜间，深色主题切回靛青
+// 「夜间」按钮：浅色主题切到夜间，深色主题切回进夜间前的浅色主题
 const nightMode = computed(() => isDarkReaderTheme(readerStore.settings.theme))
 function toggleNight() {
-  readerStore.applyTheme(nightToggleTheme(readerStore.settings.theme))
+  const day = readerStore.settings.dayTheme
+  readerStore.applyTheme(nightToggleTheme(readerStore.settings.theme, day && day in readerStore.themes ? day : undefined))
 }
 
 // ── Settings ─────────────────────────────────────────────────
@@ -2126,7 +2130,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 /* ── 阅读区：浅灰底 + 居中白色卡片（与网站靛青主题一致）── */
@@ -2135,7 +2138,7 @@ onUnmounted(() => {
   overflow-y: auto;
   overflow-anchor: none;
   background: var(--reader-page-bg);
-  transition: background-color 0.3s ease;
+  /* 换阅读主题不做颜色过渡：要立刻切换；滚动区背景的过渡在 Chrome 里有时停在旧颜色 */
 }
 /* 滚动条跟随阅读配色（全站滚动条轨道用的是网站主题底色，会在右侧露出一条异色） */
 .reader-content::-webkit-scrollbar-track { background: var(--reader-page-bg); }
@@ -2225,7 +2228,7 @@ onUnmounted(() => {
   border: 1px solid var(--reader-divider);
   border-radius: 16px;
   box-shadow: 0 1px 2px rgba(26, 36, 64, 0.04), 0 4px 16px rgba(26, 36, 64, 0.05);
-  transition: width 0.2s ease, background-color 0.3s ease;
+  transition: width 0.2s ease;
 }
 
 /* 右侧工具栏：纸张右外侧的竖向胶囊，垂直居中 */

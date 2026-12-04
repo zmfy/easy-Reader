@@ -93,6 +93,14 @@ describe('night toggle', () => {
     expect(nightToggleTheme('night')).toBe('indigo')
     expect(nightToggleTheme('dark')).toBe('indigo')
   })
+
+  it('switches back to the light theme used before night mode', () => {
+    expect(nightToggleTheme('night', 'eye-care')).toBe('eye-care')
+    expect(nightToggleTheme('dark', 'light-green')).toBe('light-green')
+    // 记下的是深色主题时不能来回打转，退回靛青
+    expect(nightToggleTheme('night', 'dark')).toBe('indigo')
+    expect(nightToggleTheme('eye-care', 'light-green')).toBe('night')
+  })
 })
 
 describe('migrateReaderTheme', () => {
