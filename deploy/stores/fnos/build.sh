@@ -1,12 +1,27 @@
 #!/bin/bash
-# 打飞牛 fnOS 安装包：deploy/stores/fnos/dist/easy-reader_<版本>_{x86,arm}.fpk
-# 用法：bash deploy/stores/fnos/build.sh
+# 打飞牛 fnOS 安装包（官方 fnpack 签名）：deploy/stores/fnos/dist/easy-reader_<版本>_{x86,arm}.fpk
+# 用法：bash deploy/stores/fnos/build.sh            # 签名包，可提交上架
+#       bash deploy/stores/fnos/build.sh --nosign   # 无签名包，只能本地调试
+# 前提：已装 fnpack（https://developer.fnnas.com/docs/cli/fnpack/）；
+#       签名私钥和证书在 $FNOS_SIGN_DIR（默认 ~/.fnos-signing）下的 developer.key / developer.crt，不进库
 # 发版时先改 easy-reader/manifest 的 version、changelog 和 app/docker/docker-compose.yaml 的镜像 tag
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/easy-reader"
 DIST="$HERE/dist"
+SIGN_DIR="${FNOS_SIGN_DIR:-$HOME/.fnos-signing}"
+
+command -v fnpack >/dev/null || { echo "找不到 fnpack，先按 https://developer.fnnas.com/docs/cli/fnpack/ 安装" >&2; exit 1; }
+
+if [ "${1:-}" = "--nosign" ]; then
+    SIGN_ARGS=(--nosign)
+else
+    for f in developer.key developer.crt; do
+        [ -f "$SIGN_DIR/$f" ] || { echo "缺少签名文件：$SIGN_DIR/$f（本地调试可加 --nosign）" >&2; exit 1; }
+    done
+    SIGN_ARGS=(--key "$SIGN_DIR/developer.key" --cert "$SIGN_DIR/developer.crt")
+fi
 
 manifest_get() { grep "^$1[[:space:]]*=" "$SRC/manifest" | head -1 | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 
@@ -15,28 +30,19 @@ VERSION="$(manifest_get version)"
 IMAGE_TAG="$(grep -E '^\s*image:' "$SRC/app/docker/docker-compose.yaml" | head -1 | awk -F: '{print $NF}' | tr -d ' ')"
 [ "$VERSION" = "$IMAGE_TAG" ] || { echo "版本不一致：manifest=$VERSION，compose 镜像 tag=$IMAGE_TAG" >&2; exit 1; }
 
-for f in manifest ICON.PNG ICON_256.PNG config/privilege config/resource cmd/main app/docker/docker-compose.yaml app/ui/config; do
-    [ -e "$SRC/$f" ] || { echo "缺少文件：$f" >&2; exit 1; }
-done
-
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-PKG="$WORK/pkg"
-mkdir -p "$PKG" "$DIST"
+mkdir -p "$DIST"
 
-# app.tgz：安装后解压到应用目录（docker/ 给 compose，ui/ 给桌面入口）
-tar -C "$SRC/app" -czf "$PKG/app.tgz" --owner=0 --group=0 docker ui
-CHECKSUM="$(md5sum "$PKG/app.tgz" | cut -d' ' -f1)"
-
-cp -a "$SRC/cmd" "$SRC/config" "$SRC/wizard" "$SRC/app/ui" "$PKG/"
-cp "$SRC"/ICON.PNG "$SRC"/ICON_256.PNG "$SRC"/*.sc "$PKG/"
-chmod 755 "$PKG"/cmd/*
-
+# manifest 的 platform 只能填一个值，所以每个平台复制一份源目录单独打包；checksum 由 fnpack 填
 for PLATFORM in x86 arm; do
-    sed -e "s/^platform[[:space:]]*=.*/platform        = ${PLATFORM}/" \
-        -e "s/^checksum[[:space:]]*=.*/checksum        = ${CHECKSUM}/" \
-        "$SRC/manifest" > "$PKG/manifest"
+    PKG="$WORK/$PLATFORM/$APPNAME"
+    mkdir -p "$(dirname "$PKG")"
+    cp -a "$SRC" "$PKG"
+    chmod 755 "$PKG"/cmd/*
+    sed -i "s/^platform[[:space:]]*=.*/platform        = ${PLATFORM}/" "$PKG/manifest"
+    (cd "$PKG" && fnpack build "${SIGN_ARGS[@]}" >/dev/null)
     OUT="$DIST/${APPNAME}_${VERSION}_${PLATFORM}.fpk"
-    (cd "$PKG" && tar -czf "$OUT" --owner=0 --group=0 *)
+    mv "$PKG/$APPNAME.fpk" "$OUT"
     echo "已生成：$OUT ($(du -h "$OUT" | cut -f1))"
 done

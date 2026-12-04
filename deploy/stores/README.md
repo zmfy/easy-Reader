@@ -58,12 +58,13 @@ bash deploy/stores/bump.sh X.Y.Z          # 加 --build 顺便打飞牛 fpk
 
 | 渠道 | 提交什么 | 在哪 |
 |---|---|---|
-| **官方应用中心** | 自包含的 `.fpk`（x86、arm 各一个） | 本目录 `fnos/`，`bash deploy/stores/fnos/build.sh` 生成到 `fnos/dist/`（不进库） |
+| **官方应用中心** | 用开发者证书签名的 `.fpk`（x86、arm 各一个） | 本目录 `fnos/`，`bash deploy/stores/fnos/build.sh` 用官方 `fnpack` 签名打包到 `fnos/dist/`（不进库） |
 | **社区商店** [conversun/fnos-apps](https://github.com/conversun/fnos-apps) | 源目录 `apps/easy-reader/` + `scripts/apps/easy-reader/`，由它的 CI 打包、每天跟上游版本 | 本机 `~/projects/fnos-apps`，分支 `add-easy-reader`（已本地提交，未推送） |
 
 `fnos/easy-reader/` 的结构（fpk = tar.gz）：
 
-- `manifest`：应用信息。`platform` 只能填一个值，所以 x86、arm 各出一个包；`checksum` 由 build.sh 填 `app.tgz` 的 md5。
+- `manifest`：应用信息。`platform` 只能填一个值，所以 x86、arm 各出一个包；`checksum` 由 fnpack 打包时填。
+- `config/resource`：只用官方文档里有的 `data-share`、`docker-project`。社区包常见的 `port-config` + `.sc` 不在官方文档里，fnpack 也不会把 `.sc` 打进包，所以不用（实测去掉后 8380 照常访问）。
 - `app/docker/docker-compose.yaml`：端口 `${TRIM_SERVICE_PORT}`（manifest 的 `service_port`，**8380**，避开 8080 的常见冲突），数据 `${TRIM_PKGVAR}/data`，书库 `${wizard_books_dir:-${TRIM_DATA_SHARE_PATHS:-${TRIM_PKGVAR}/books}}`（向导填的路径 > 数据共享目录「应用文件/EasyReader」> 应用数据目录下的 books）。**应用中心自己解析 compose、不读 `docker/.env`**，所以变量直接写在 compose 里；向导变量升级后仍保留。
 - `cmd/`：生命周期脚本，除 `main`（只报告容器状态）外都是 `exit 0`。实测：`install_callback` 在容器创建**之后**才跑，脚本以应用用户（非 root）运行、碰不到 docker.sock；启停只 stop/start 不重建容器，只有升级会按新 compose 重建——所以别指望在回调里改 compose/.env 来影响挂载。
 - `wizard/install`：安装向导（默认账号提示 + 书库目录）。没有做「卸载时清除数据」：容器以 root 写文件，应用用户删不掉，保持系统默认（卸载保留数据）。
@@ -75,7 +76,7 @@ bash deploy/stores/bump.sh X.Y.Z          # 加 --build 顺便打飞牛 fpk
 
 1. ~~官方包实机测试~~ ✅ 2026-12-03 在 PVE 上的 fnOS 虚拟机测过：向导留空 / 填路径、打开网页、启停、1.10.3→1.11.0 升级（书库和登录保留）、卸载（数据保留）。社区包（同 appname，要先卸载官方包）还没在 fnOS 上装过。
 2. 社区商店：在 fnOS 上跑 fnos-apps 的 L1〜L3 测试（`scripts/test/static-check.sh easy-reader`、`verify-fpk.sh`、`run-fpk-tests.sh`；L1 需要 `jq`），fork 后推分支、提 PR，PR 里贴测试输出。
-3. 官方应用中心：在 <https://developer.fnnas.com/> 注册开发者账号，上传 `dist/` 里的 fpk。
+3. 官方应用中心（2026-12-04）：开发者账号已激活；证书已签发（有效期到 2027-12-04，私钥和证书在本机 `~/.fnos-signing/`，不进库，换机器要自己带过去）；已创建应用（包名 `easy-reader`）并上传 1.11.0 的 x86、arm 签名包，解析通过；签名包已在 fnOS 实机重新装过（手动安装仍提示「未知发布者」；同版本不能覆盖安装，要先卸载）。12-04 已上传 8 张商店截图（`fnos/store-screenshots/`，演示环境公版名著）并提交审核，状态「审核中」（结果会发邮件）；审核通过后要在开发者中心手动点「发布上线」。
 
 ## 已做的验证（2026-12-03）
 
