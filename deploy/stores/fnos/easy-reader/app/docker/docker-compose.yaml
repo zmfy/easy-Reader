@@ -3,7 +3,7 @@
 # 端口：manifest 的 service_port。书库：向导填的路径 > 数据共享目录「应用文件/EasyReader」> 应用数据目录下的 books
 services:
   easy-reader:
-    image: dls7788/easy-reader:1.11.0
+    image: dls7788/easy-reader:1.11.1
     container_name: easy-reader
     restart: unless-stopped
     ports:
