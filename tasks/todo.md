@@ -694,5 +694,16 @@
 - [x] 3. 容器非 root：docker-entrypoint.sh（设了 PUID/PGID 才 chown /app/data 并 setpriv 降权；未设=现状 root）
 - [x] 4. 飞牛 compose 加 PUID=${TRIM_UID} PGID=${TRIM_GID}
 - [x] 5. 验证：前端 336 测试绿、vue-tsc/后端 tsc 0；本机镜像：无 PUID=root、1.11.0 root 数据→PUID=1000 属主自动修正+可写（改密码成功）；浏览器实测生成/复制/PDF 两种适配+手机宽度
-- [ ] 6. fnos-test 实测：全新安装 / 1.11.2→新版升级 / 自定义书库路径 / 文件管理器删导入的书
+- [x] 6. 飞牛实测（家里 fnos-test 192.168.100.2，rc1 镜像 dls7788/easy-reader:1.11.3-rc1 仅 amd64）：
+  - TRIM_UID/GID 在 compose 可解析（PUID=999 PGID=991），容器 PID1 Uid/Gid=999/991
+  - 1.11.2(root)→rc1 手动升级：书库保留、登录/导入可写；root 写的「外部书源」文件所有者变 easy-reader
+  - 文件管理器（NAS 用户）可彻底删除导入的书
+  - 自定义路径 /vol1/1000/rc-books：未授权→导入「保存失败」；应用设置→访问权限 加该目录(读写)后应用用户可建/写/读/改名
+  - 坑：应用中心版不能被手动包覆盖（须先卸载）；卸载保留应用数据
+  - 另发现（与本次无关）：受保护 fetch 访问 gutenberg 时好时坏（root 下同样 fetch failed）；fetch.ts run() 把落盘 fs 错误也归成 network「连不上」
+- [x] 6b. rc2（入口脚本加「书库对 PUID 不可读写 → 退回 root 并提示」、向导加授权提示+默认密码加粗、fs 错误报「保存失败」不再报「连不上」）飞牛复测：
+  - 老用户自定义路径未授权（1.11.2 装 /vol1/1000/rc-books，建书+书架+读到第二章）→ 升级 rc2：日志出退回提示、继续 root；书库/书架/进度/目录与升级前完全一致
+  - 再到访问权限加 rc-books(读写) → 重启：无退回提示（以 999 运行），状态仍一致（这一步即默认路径用户走的 chown+降权路径）
+  - 结论：升级后用户无感；未授权者只是保持原样 root 运行
+  - 后端 npm test 130 套 1603 全绿（npx jest 会有 24 个 pdf 假失败，须用 npm test）
 - [ ] 7. 回复飞牛用户（更正版草稿）

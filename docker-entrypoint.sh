@@ -21,6 +21,11 @@ if [ "$(id -u)" = "0" ]; then
     [ -d "$dir" ] || continue
     find "$dir" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
   done
+  # 书库目录该用户读写不了（如飞牛上填了自定义路径但没授权）：保持以前的 root 运行，升级后照常能用
+  if ! setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- sh -c 'test -r "$1" && test -w "$1" && test -x "$1"' _ "$BOOKS"; then
+    echo "书库目录 $BOOKS 对 UID $PUID 不可读写，继续以 root 运行。飞牛：在「应用中心 → 简单书房 → 应用设置 → 访问权限」添加该文件夹（读写）后重启应用，即可改为应用用户运行" >&2
+    exec "$@"
+  fi
   exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- "$@"
 fi
 

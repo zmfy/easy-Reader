@@ -4,11 +4,11 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "简单书房是自托管的小说阅读器。安装后用浏览器打开，默认账号 <code>admin</code> / <code>admin123</code>，首次登录必须先修改密码，然后在书库页点「扫描导入」。"
+                "helpText": "简单书房是自托管的小说阅读器。安装后用浏览器打开，默认账号 <b>admin</b>，密码 <b>admin123</b>，首次登录必须先修改密码，然后在书库页点「扫描导入」。"
             },
             {
                 "type": "tips",
-                "helpText": "书库目录存放 txt / epub / pdf / umd 文件，<b>需要可写</b>：扫描时会把 GBK、BIG5 编码的 TXT 原地转为 UTF-8。<br>留空则使用「文件管理 → 应用文件 → EasyReader」；也可以填 NAS 上的绝对路径，如 <code>/vol1/1000/books</code>。"
+                "helpText": "书库目录存放 txt / epub / pdf / umd 文件，<b>需要可写</b>：扫描时会把 GBK、BIG5 编码的 TXT 原地转为 UTF-8。<br>留空则使用「文件管理 → 应用文件 → EasyReader」；也可以填 NAS 上的绝对路径，如 <code>/vol1/1000/books</code>。<br><b>填了自己的路径时</b>，建议安装完成后到「应用中心 → 简单书房 → 应用设置 → 访问权限」点「添加」，选择这个文件夹并设为读写，再重启应用：简单书房会改用独立的应用账号运行，更安全。"
             },
             {
                 "type": "text",

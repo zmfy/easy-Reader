@@ -268,6 +268,13 @@ describe('opdsDownloadToFile', () => {
     await expectCode(opdsDownloadToFile(mkSource(), `${srcBase}/401`, dest), 'auth');
     expect(fs.existsSync(dest)).toBe(false);
   });
+
+  it('写文件失败（如目录不存在、没有权限）→ 抛出原来的文件错误，不当成网络错误', async () => {
+    const dest = path.join(dir, 'no-such-dir', 'e.part');
+    const err = await opdsDownloadToFile(mkSource(), `${srcBase}/to-cdn`, dest).catch((e) => e);
+    expect(err).not.toBeInstanceOf(OpdsFetchError);
+    expect(err.code).toBe('ENOENT');
+  });
 });
 
 describe('sameOrigin', () => {
