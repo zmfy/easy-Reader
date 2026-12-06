@@ -1,5 +1,5 @@
 appname         = easy-reader
-version         = 1.11.2
+version         = 1.11.3
 display_name    = 简单书房
 desc            = 自托管的 NAS 小说阅读器：TXT 目录 AI 整理、听书、多端同步。支持 TXT / EPUB / PDF / UMD，自动识别编码和章节；进度、书签跨设备同步；AI 语音听书；AI 前情提要与问书（不剧透）；OPDS 连接 KOReader 等阅读 App。书和阅读数据只留在你自己的 NAS 上。
 platform        = x86
@@ -12,5 +12,5 @@ desktop_uidir   = ui
 desktop_applaunchname = easy-reader.Application
 service_port    = 8380
 checkport       = true
-changelog       = 阅读主题：换主题、开关夜间立刻生效；关夜间回到原来的主题；页面宽度按屏幕百分比计算（最大 90%），大屏上调宽真的变宽；字号最大提高到 48px
+changelog       = 设置新密码：新增「生成强密码」按钮，一键生成并填好，可直接复制；PDF 阅读：默认「适合高度」，一页完整显示在一屏内；可切换「适合宽度」；飞牛版改为以独立的应用账号运行（不再以 root 运行），升级无需操作；外部书源导入：写文件失败时提示「保存失败」，不再误报「连不上」
 checksum        = 

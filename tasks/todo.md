@@ -711,3 +711,12 @@
   - 新装 rc2：首次登录强制改密码页正常，生成强密码填两栏+明文、HTTP 下复制可用（execCommand 兜底），提交后进书库
   - 绿联创建页面提示 PUID=1000 PGID=10：书库属 1000:10 时加上这两行重新部署 → PID1 Uid/Gid=1000/10，数据目录自动改属主，状态一致可写
 - [ ] 7. 回复飞牛用户（更正版草稿）
+
+# 发版 1.11.3（看书版 + 学习版 + 官网 + 商店）
+
+- [x] 删除绿联测试项目 er-rc-up / er-rc-new（含文件夹）
+- [ ] 看书版：release/1.11.3 合并分支 → CHANGELOG/版本号/release-notes → bump.sh --build（飞牛 compose 镜像 1.11.3）→ 测试 → main ff → tag v1.11.3 → push
+- [ ] 学习版：study worktree 合并 → 版本号/CHANGELOG → 测试 → tag study-v1.11.3 → push
+- [ ] 官网：同步两份更新日志 + 指南改动（docker-compose / promo-app-stores）→ push（自动部署）→ IndexNow
+- [ ] CasaOS PR #1198 分支更新到 1.11.3
+- [ ] 等 CI 镜像 1.11.3 双架构就绪 → 飞牛开发者平台上传 x86/arm fpk 并提交审核
