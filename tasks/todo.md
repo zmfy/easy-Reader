@@ -730,3 +730,39 @@ study 手机书页按钮区 124px < 封面 147px，320px 宽隐藏导图 / 笔�
 - [ ] 《凡人修仙传》在网络好时再完整整理一次，与 2463 章的旧整理版对比（认写法这一步已确认补出 0 行）
 - [ ] 测试补充：摘要排序 / 「第 N 段」文案 / 15000 截断；stripSamples 用真实摘要输出；blockedFallback 的 ai_pattern 映射；toc-check 状态过滤与版本升级重查；重复 + 目录可疑的问题书籍行
 - [ ] 小问题：摘要最后截断可能切断样例行；AI 反馈里的行号比摘要少 1；全书定卷首章无行内卷名时卷标题显示「第N卷 上卷」；书开头带目录块时空章比例偏高可能拒掉正确写法（真书调参时留意）
+
+# 1.11.3：生成强密码 + PDF 适应整页 + 容器非 root（分支 feature/pwd-gen-pdf-fit-nonroot）
+
+起因：飞牛用户反馈（密码规则刁钻、PDF 一页要上下滑）+ 飞牛 FAQ「Web 服务长期以 root 运行不能上架」
+
+- [x] 1. 改密码页加「生成强密码」：16 位、四类字符必含、crypto 随机；填入两栏+明文显示+复制按钮；规则不改
+- [x] 2. PDF 适合高度/适合宽度：复用漫画的 imageFit 设置（默认适合高度），PdfPage 按宽高比限制最大宽度（预留 150px）；PDF 下「页面宽度」改叫「页面缩放」
+- [x] 3. 容器非 root：docker-entrypoint.sh（设了 PUID/PGID 才 chown /app/data 并 setpriv 降权；未设=现状 root）
+- [x] 4. 飞牛 compose 加 PUID=${TRIM_UID} PGID=${TRIM_GID}
+- [x] 5. 验证：前端 336 测试绿、vue-tsc/后端 tsc 0；本机镜像：无 PUID=root、1.11.0 root 数据→PUID=1000 属主自动修正+可写（改密码成功）；浏览器实测生成/复制/PDF 两种适配+手机宽度
+- [x] 6. 飞牛实测（家里 fnos-test 192.168.100.2，rc1 镜像 dls7788/easy-reader:1.11.3-rc1 仅 amd64）：
+  - TRIM_UID/GID 在 compose 可解析（PUID=999 PGID=991），容器 PID1 Uid/Gid=999/991
+  - 1.11.2(root)→rc1 手动升级：书库保留、登录/导入可写；root 写的「外部书源」文件所有者变 easy-reader
+  - 文件管理器（NAS 用户）可彻底删除导入的书
+  - 自定义路径 /vol1/1000/rc-books：未授权→导入「保存失败」；应用设置→访问权限 加该目录(读写)后应用用户可建/写/读/改名
+  - 坑：应用中心版不能被手动包覆盖（须先卸载）；卸载保留应用数据
+  - 另发现（与本次无关）：受保护 fetch 访问 gutenberg 时好时坏（root 下同样 fetch failed）；fetch.ts run() 把落盘 fs 错误也归成 network「连不上」
+- [x] 6b. rc2（入口脚本加「书库对 PUID 不可读写 → 退回 root 并提示」、向导加授权提示+默认密码加粗、fs 错误报「保存失败」不再报「连不上」）飞牛复测：
+  - 老用户自定义路径未授权（1.11.2 装 /vol1/1000/rc-books，建书+书架+读到第二章）→ 升级 rc2：日志出退回提示、继续 root；书库/书架/进度/目录与升级前完全一致
+  - 再到访问权限加 rc-books(读写) → 重启：无退回提示（以 999 运行），状态仍一致（这一步即默认路径用户走的 chown+降权路径）
+  - 结论：升级后用户无感；未授权者只是保持原样 root 运行
+  - 后端 npm test 130 套 1603 全绿（npx jest 会有 24 个 pdf 假失败，须用 npm test）
+- [x] 6c. 绿联 DH2600（UGOS Pro，项目=compose，按 ugreen-docker 指南的做法，测试项目 er-rc-up / er-rc-new）：
+  - 升级：1.11.2 建书+书架+读到第二章 → 改镜像 1.11.3-rc2 重新部署（勾拉取最新镜像）：书库/书架/进度/目录一致，可写；未设 PUID 照旧 root
+  - 新装 rc2：首次登录强制改密码页正常，生成强密码填两栏+明文、HTTP 下复制可用（execCommand 兜底），提交后进书库
+  - 绿联创建页面提示 PUID=1000 PGID=10：书库属 1000:10 时加上这两行重新部署 → PID1 Uid/Gid=1000/10，数据目录自动改属主，状态一致可写
+- [ ] 7. 回复飞牛用户（更正版草稿）
+
+# 发版 1.11.3（看书版 + 学习版 + 官网 + 商店）
+
+- [x] 删除绿联测试项目 er-rc-up / er-rc-new（含文件夹）
+- [ ] 看书版：release/1.11.3 合并分支 → CHANGELOG/版本号/release-notes → bump.sh --build（飞牛 compose 镜像 1.11.3）→ 测试 → main ff → tag v1.11.3 → push
+- [ ] 学习版：study worktree 合并 → 版本号/CHANGELOG → 测试 → tag study-v1.11.3 → push
+- [ ] 官网：同步两份更新日志 + 指南改动（docker-compose / promo-app-stores）→ push（自动部署）→ IndexNow
+- [ ] CasaOS PR #1198 分支更新到 1.11.3
+- [ ] 等 CI 镜像 1.11.3 双架构就绪 → 飞牛开发者平台上传 x86/arm fpk 并提交审核

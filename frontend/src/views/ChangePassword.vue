@@ -26,14 +26,22 @@
           <span>当前密码</span>
           <el-input size="large" v-model="form.current" type="password" show-password autocomplete="current-password" placeholder="请输入当前密码" />
         </label>
-        <label class="auth-field">
-          <span>新密码</span>
-          <el-input size="large" v-model="form.next" type="password" show-password autocomplete="new-password" placeholder="请输入新密码" />
-        </label>
+        <!-- 标题行里有按钮，不能用 label：点标题文字会触发其中第一个按钮 -->
+        <div class="auth-field">
+          <span class="field-head">
+            新密码
+            <span class="gen-actions">
+              <el-button link type="primary" @click="generate"><IconWand :size="15" :stroke-width="2" />生成强密码</el-button>
+              <el-button v-if="generated" link type="primary" @click="copyGenerated"><IconCopy :size="15" :stroke-width="2" />复制</el-button>
+            </span>
+          </span>
+          <el-input size="large" v-model="form.next" :type="generated ? 'text' : 'password'" :show-password="!generated" autocomplete="new-password" placeholder="请输入新密码" @input="generated = false" />
+        </div>
         <label class="auth-field">
           <span>确认新密码</span>
-          <el-input size="large" v-model="form.confirm" type="password" show-password autocomplete="new-password" placeholder="再次输入新密码" />
+          <el-input size="large" v-model="form.confirm" :type="generated ? 'text' : 'password'" :show-password="!generated" autocomplete="new-password" placeholder="再次输入新密码" @input="generated = false" />
         </label>
+        <p v-if="generated" class="gen-tip">已生成并填好，请先复制保存到密码管理器（或让浏览器记住密码），再点「确认修改」。</p>
 
         <ul class="rules">
           <li v-for="r in ruleList" :key="r.key" :class="rules[r.key] ? 'pass' : 'fail'">
@@ -57,9 +65,10 @@
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { IconCheck, IconKey, IconShieldLock, IconX } from '@tabler/icons-vue'
+import { IconCheck, IconCopy, IconKey, IconShieldLock, IconWand, IconX } from '@tabler/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { passwordRules, passwordValid, type PasswordRules } from '@/utils/password-policy'
+import { generatePassword, passwordRules, passwordValid, type PasswordRules } from '@/utils/password-policy'
+import { copyText } from '@/utils/clipboard'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -70,6 +79,21 @@ const currentPrefilled = ref(!!authStore.pendingCurrentPassword)
 const form = reactive({ current: authStore.pendingCurrentPassword ?? '', next: '', confirm: '' })
 const loading = ref(false)
 const errorMsg = ref('')
+
+// 刚生成的密码以明文显示，方便抄下或复制；用户手动改动后恢复为密文
+const generated = ref(false)
+
+function generate() {
+  const pw = generatePassword()
+  form.next = pw
+  form.confirm = pw
+  generated.value = true
+}
+
+async function copyGenerated() {
+  if (await copyText(form.next)) ElMessage.success('已复制，请保存到密码管理器')
+  else ElMessage.warning('复制失败，请手动选中密码复制')
+}
 
 const rules = computed(() => passwordRules(form.next, form.confirm))
 const ruleList: Array<{ key: keyof PasswordRules; label: string }> = [
@@ -185,6 +209,24 @@ async function logout() {
 
 .notice li { display: flex; align-items: flex-start; gap: 6px; line-height: 1.6; }
 .notice li svg { flex: none; margin-top: 3px; color: var(--accent); }
+
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gen-actions { display: inline-flex; align-items: center; gap: 4px; }
+.gen-actions .el-button { gap: 4px; font-size: 13px; }
+.gen-actions .el-button + .el-button { margin-left: 8px; }
+
+.gen-tip {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
 
 .rules {
   list-style: none;

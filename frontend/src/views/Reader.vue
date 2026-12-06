@@ -133,7 +133,7 @@
               <div class="chapter-meta">{{ chapterMeta(reader.currentContent.value) }}</div>
             </div>
             <div v-if="isPdfRender" class="chapter-content pdf-chapter" @click.capture="handleContentClick" @pointerup="onContentPointerUp">
-              <PdfPage v-if="pdfDoc" :doc="pdfDoc" :page-number="reader.currentChapterIndex.value + 1" @text-ready="onPdfTextReady" />
+              <PdfPage v-if="pdfDoc" :doc="pdfDoc" :page-number="reader.currentChapterIndex.value + 1" :fit-height="readerStore.settings.imageFit !== 'width'" @text-ready="onPdfTextReady" />
               <div v-else-if="pdfDocFailed" class="pdf-error">PDF 加载失败，请检查文件是否完整</div>
               <el-skeleton v-else :rows="20" animated />
             </div>
@@ -169,7 +169,7 @@
               <div class="chapter-meta">{{ chapterMeta(ch.content) }}</div>
             </div>
             <div v-if="isPdfRender" class="chapter-content pdf-chapter" @click.capture="handleContentClick" @pointerup="onContentPointerUp">
-              <PdfPage v-if="pdfDoc" :doc="pdfDoc" :page-number="ch.index + 1" @text-ready="onPdfTextReady" />
+              <PdfPage v-if="pdfDoc" :doc="pdfDoc" :page-number="ch.index + 1" :fit-height="readerStore.settings.imageFit !== 'width'" @text-ready="onPdfTextReady" />
             </div>
             <div v-else class="chapter-content" :class="{ 'image-page': isImagePage(ch.content), 'fit-width': readerStore.settings.imageFit === 'width' }" v-html="hideLeadingTitle(ch.content, ch.title)" :style="contentStyle" @click.capture="handleContentClick" @pointerup="onContentPointerUp" />
           </section>
@@ -266,9 +266,9 @@
           <div class="tap-hint">{{ readerStore.settings.tapPaging ? '点屏幕左侧 / 右侧翻页，点中间呼出菜单' : '点屏幕任意位置呼出 / 收起菜单' }}；键盘方向键、设备的翻页键同样可用</div>
         </div>
 
-        <!-- 漫画图片：只在当前内容有纯图片页时显示 -->
-        <div v-if="hasImagePages" class="setting-group">
-          <div class="setting-label">漫画图片</div>
+        <!-- 漫画图片 / PDF 页面：只在当前内容有纯图片页、或是 PDF 时显示（共用 imageFit） -->
+        <div v-if="hasImagePages || isPdfRender" class="setting-group">
+          <div class="setting-label">{{ isPdfRender ? 'PDF 页面' : '漫画图片' }}</div>
           <div class="mode-options">
             <button
               class="mode-btn"
@@ -318,7 +318,7 @@
 
         <!-- 页面宽度 -->
         <div class="setting-group">
-          <div class="setting-label">页面宽度 {{ readerStore.settings.pageWidth }}%</div>
+          <div class="setting-label">{{ isPdfRender ? '页面缩放' : '页面宽度' }} {{ readerStore.settings.pageWidth }}%</div>
           <el-slider v-model="readerStore.settings.pageWidth" :min="20" :max="MAX_PAGE_WIDTH" :step="2" @change="saveSettings" />
         </div>
 

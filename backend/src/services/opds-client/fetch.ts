@@ -255,6 +255,9 @@ async function run<T>(
   } catch (e) {
     if (timedOut) throw new OpdsFetchError('timeout', 'timeout');
     if (e instanceof OpdsFetchError) throw e;
+    // 写文件出错（没有权限、目录不存在、磁盘满）不是书源的问题：原样抛出，由调用方报「保存失败」并记日志
+    const fsErr = e as NodeJS.ErrnoException;
+    if (typeof fsErr?.syscall === 'string' && typeof fsErr.path === 'string') throw e;
     // 守卫 lookup 的错误被 fetch 包在 cause 里
     for (let c: any = (e as any)?.cause, i = 0; c && i < 3; c = c.cause, i++) {
       if (c instanceof OpdsFetchError) throw c;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { passwordRules, passwordValid } from './password-policy'
+import { generatePassword, passwordRules, passwordValid } from './password-policy'
 
 describe('passwordRules', () => {
   it('passes a strong password that is confirmed', () => {
@@ -27,5 +27,23 @@ describe('passwordRules', () => {
 
   it('rejects the default admin password', () => {
     expect(passwordValid(passwordRules('admin123', 'admin123'))).toBe(false)
+  })
+})
+
+describe('generatePassword', () => {
+  it('always satisfies every rule', () => {
+    for (let i = 0; i < 200; i++) {
+      const pw = generatePassword()
+      expect(pw).toHaveLength(16)
+      expect(passwordValid(passwordRules(pw, pw))).toBe(true)
+    }
+  })
+
+  it('avoids look-alike characters so it can be copied by hand', () => {
+    for (let i = 0; i < 200; i++) expect(generatePassword()).not.toMatch(/[O0Il1|`'"\\]/)
+  })
+
+  it('differs between calls', () => {
+    expect(generatePassword()).not.toBe(generatePassword())
   })
 })
