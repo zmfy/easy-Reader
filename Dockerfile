@@ -39,5 +39,8 @@ COPY --from=frontend-builder /app/dist ./public
 COPY docs/api.md ./docs/api.md
 # 更新提醒读取本站版本（后端 cwd 为 /app）
 COPY CHANGELOG.md ./CHANGELOG.md
+# 设了 PUID/PGID 时降权到该用户运行（见 docker-entrypoint.sh），不设则以 root 运行
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 EXPOSE 3000
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "dist/index.js"]
