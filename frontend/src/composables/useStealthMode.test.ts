@@ -157,4 +157,28 @@ describe('useStealthMode', () => {
     expect(t.root.parentNode).toBe(t.container)
     expect(t.stealth.active.value).toBe(false)
   })
+  it('captures the position before switching to stealth styles (active still false)', async () => {
+    const t = setup()
+    const seen: boolean[] = []
+    vi.mocked(t.hooks.captureAnchor).mockImplementation(() => { seen.push(t.stealth.active.value); return { at: 1 } })
+    await t.stealth.toggle()
+    expect(seen[0]).toBe(false)
+  })
+
+  it('in-place mode keeps the position when switching styles both ways', async () => {
+    const t = setup({ api: 'none' })
+    await t.stealth.toggle()
+    expect(t.hooks.captureAnchor).toHaveBeenCalledTimes(1)
+    expect(t.hooks.restoreAnchor).toHaveBeenLastCalledWith({ at: 42 })
+    await t.stealth.toggle()
+    expect(t.hooks.captureAnchor).toHaveBeenCalledTimes(2)
+    expect(t.hooks.restoreAnchor).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the position when requestWindow rejects', async () => {
+    const t = setup({ api: 'reject' })
+    await t.stealth.toggle()
+    expect(t.hooks.restoreAnchor).toHaveBeenLastCalledWith({ at: 42 })
+  })
 })
+

@@ -65,13 +65,19 @@ export function useStealthMode(root: Ref<HTMLElement | null>, hooks: StealthHook
   async function enter() {
     const el = root.value
     if (!el) return
+    // 先记位置再切 active：active 一变页面就换成摸鱼样式（字号、宽度）重新排版，之后再取位置就错了
+    const anchor = hooks.captureAnchor()
     active.value = true
-    if (!supportsDocumentPip(win)) return
+    if (!supportsDocumentPip(win)) {
+      hooks.restoreAnchor(anchor)
+      return
+    }
     let w: PipWindow
     try {
       w = await (win as unknown as { documentPictureInPicture: DocumentPip }).documentPictureInPicture.requestWindow(PIP_SIZE)
     } catch {
-      return  // 用户拒绝 / 非用户手势等：保持就地模式
+      hooks.restoreAnchor(anchor)  // 用户拒绝 / 非用户手势等：保持就地模式
+      return
     }
     if (!active.value || root.value !== el) {  // 等待期间已退出或页面已卸载
       w.close()
@@ -79,7 +85,6 @@ export function useStealthMode(root: Ref<HTMLElement | null>, hooks: StealthHook
     }
     copyStyles(el.ownerDocument, w.document)
     w.document.title = PIP_TITLE
-    const anchor = hooks.captureAnchor()
     placeholder = el.ownerDocument.createElement('div')
     placeholder.className = 'stealth-placeholder'
     placeholder.textContent = PLACEHOLDER_TEXT
@@ -95,6 +100,8 @@ export function useStealthMode(root: Ref<HTMLElement | null>, hooks: StealthHook
 
   function leave(restore: boolean) {
     if (!active.value) return
+    // 同样先记位置再切 active
+    const anchor = restore ? hooks.captureAnchor() : null
     active.value = false
     const w = pip
     pip = null
@@ -102,15 +109,13 @@ export function useStealthMode(root: Ref<HTMLElement | null>, hooks: StealthHook
       w.removeEventListener('keydown', onPipKeydown)
       w.removeEventListener('pagehide', onPipHide)
       const el = root.value
-      const anchor = restore ? hooks.captureAnchor() : null
       if (el && placeholder?.parentNode) placeholder.parentNode.insertBefore(el, placeholder)
       placeholder?.remove()
       placeholder = null
-      inPip.value = false
       if (!w.closed) w.close()
-      if (restore) hooks.restoreAnchor(anchor)
     }
     inPip.value = false
+    if (restore) hooks.restoreAnchor(anchor)
   }
 
   function exit() { leave(true) }

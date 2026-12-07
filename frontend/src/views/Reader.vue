@@ -1,5 +1,5 @@
 <template>
-  <div class="reader-page" :class="{ 'reader--eink': eink, 'dock-on': toolbarVisible }" :style="readerStyle">
+  <div ref="pageRef" class="reader-page" :class="{ 'reader--eink': eink, 'dock-on': toolbarVisible, 'reader--stealth': stealth.active.value }" :style="readerStyle">
 
     <!-- ── PDF 原生渲染模式 ── -->
     <template v-if="isPdf">
@@ -83,6 +83,9 @@
           <span class="side-sep" />
           <el-tooltip :content="nightMode ? '切换到日间' : '切换到夜间'" placement="left" :show-after="300">
             <button class="side-tool" :aria-label="nightMode ? '切换到日间' : '切换到夜间'" @click="toggleNight"><component :is="nightMode ? IconSun : IconMoon" :size="20" :stroke-width="1.75" /></button>
+          </el-tooltip>
+          <el-tooltip content="摸鱼模式（`）" placement="left" :show-after="300">
+            <button class="side-tool" aria-label="摸鱼模式（`）" @click="stealth.toggle()"><IconEyeOff :size="20" :stroke-width="1.75" /></button>
           </el-tooltip>
           <el-tooltip content="阅读设置" placement="left" :show-after="300">
             <button class="side-tool" aria-label="阅读设置" @click="settingsPanelVisible = true"><IconSettings :size="20" :stroke-width="1.75" /></button>
@@ -296,10 +299,28 @@
           </el-select>
         </div>
 
+        <!-- 摸鱼模式：按 ` 切换；Chrome / Edge 进入右下角小窗，其他浏览器在本页换成伪装样式 -->
+        <div class="setting-group">
+          <div class="setting-label">摸鱼模式配色</div>
+          <div class="mode-options">
+            <button
+              v-for="opt in STEALTH_PALETTE_OPTIONS"
+              :key="opt.value"
+              class="mode-btn"
+              :class="{ active: (readerStore.settings.stealthPalette ?? 'auto') === opt.value }"
+              @click="readerStore.updateSettings({ stealthPalette: opt.value })"
+            >{{ opt.label }}</button>
+          </div>
+        </div>
+        <div class="setting-group">
+          <div class="setting-label">摸鱼模式字号 {{ readerStore.settings.stealthFontSize ?? 14 }}px</div>
+          <el-slider :model-value="readerStore.settings.stealthFontSize ?? 14" :min="12" :max="20" @change="(v: number | number[]) => readerStore.updateSettings({ stealthFontSize: Number(v) })" />
+        </div>
+
         <!-- 重置 -->
         <el-button size="small" plain class="reset-btn" @click="readerStore.resetSettings()">恢复默认</el-button>
 
-        <div class="shortcut-hint">快捷键：← → 翻章 · ↑ ↓ / 空格 翻屏 · B 加书签</div>
+        <div class="shortcut-hint">快捷键：← → 翻章 · ↑ ↓ / 空格 翻屏 · B 加书签 · ` 摸鱼模式（焦点需在本页或小窗）</div>
       </div>
     </el-drawer>
 
@@ -518,14 +539,16 @@ import type { PDFDocumentProxy } from '@/utils/pdf'
 import PdfPage from '@/components/PdfPage.vue'
 import type { ReaderTheme, ReadingAnchor, OrganizeStatus } from '@/types'
 import { readerKeyAction, pageScrollDistance, alignedPageDistance, contentTapAction } from '@/utils/reader-keys'
-import { readerPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, isEinkTheme, nightToggleTheme, isImagePage } from '@/utils/reader-style'
+import { readerPalette, stealthPalette, type StealthPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, isEinkTheme, nightToggleTheme, isImagePage } from '@/utils/reader-style'
 import { libraryApi } from '@/api/library'
 import { settingsApi } from '@/api/settings'
 import { historyApi } from '@/api/history'
 import { useShelfToggle } from '@/composables/useShelfToggle'
 import { shouldOfferRecap, daysSince, awayLabel, askHistory, type AskMessage } from '@/utils/reader-ai'
 import { useListen, LISTEN_RATES, type SleepMode } from '@/composables/useListen'
-import { IconAlertTriangle, IconArrowsSort, IconBook2, IconBookmark, IconBooks, IconBookmarkPlus, IconChevronLeft, IconChevronRight, IconList, IconListDetails, IconClock, IconHeadphones, IconHistory, IconLoader2, IconMoon, IconPlayerPauseFilled, IconPlayerPlayFilled, IconPlayerSkipBack, IconPlayerSkipForward, IconRefresh, IconSend, IconSettings, IconSparkles, IconSun, IconTrash, IconX } from '@tabler/icons-vue'
+import { useStealthMode } from '@/composables/useStealthMode'
+import { usePreferredDark } from '@vueuse/core'
+import { IconAlertTriangle, IconArrowsSort, IconBook2, IconBookmark, IconBooks, IconBookmarkPlus, IconChevronLeft, IconChevronRight, IconEyeOff, IconList, IconListDetails, IconClock, IconHeadphones, IconHistory, IconLoader2, IconMoon, IconPlayerPauseFilled, IconPlayerPlayFilled, IconPlayerSkipBack, IconPlayerSkipForward, IconRefresh, IconSend, IconSettings, IconSparkles, IconSun, IconTrash, IconX } from '@tabler/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -670,7 +693,9 @@ const MAX_PAGE_WIDTH = 90
 const readerStyle = computed(() => ({
   // 纸张宽度：「页面宽度」占屏幕宽度的百分比（最大 90%），并给右侧工具栏留出位置；顶栏与工具栏定位共用
   '--paper-w': `min(${Math.min(readerStore.settings.pageWidth, MAX_PAGE_WIDTH)}%, calc(100% - 152px))`,
-  ...readerPalette(readerStore.settings.theme, readerStore.settings.backgroundColor, readerStore.settings.fontColor, siteAccent.value, readerStore.themes[readerStore.settings.theme]?.pageBg),
+  ...(stealth.active.value
+    ? stealthPalette(readerStore.settings.stealthPalette ?? 'auto', systemDark.value)
+    : readerPalette(readerStore.settings.theme, readerStore.settings.backgroundColor, readerStore.settings.fontColor, siteAccent.value, readerStore.themes[readerStore.settings.theme]?.pageBg)),
   color: 'var(--reader-text)',
 }))
 
@@ -681,7 +706,7 @@ const paperStyle = computed(() => ({
 
 const contentStyle = computed(() => ({
   fontFamily: readerStore.settings.fontFamily,
-  fontSize: `${readerStore.settings.fontSize}px`,
+  fontSize: `${stealth.active.value ? (readerStore.settings.stealthFontSize ?? 14) : readerStore.settings.fontSize}px`,
   lineHeight: readerStore.settings.lineHeight,
   letterSpacing: `${readerStore.settings.letterSpacing}px`,
 }))
@@ -844,16 +869,15 @@ const RESTORE_WINDOW_MS = 3000
 let restoringPosition = false
 let stopRestore: (() => void) | null = null
 
-function getAnchorBlocks(): HTMLElement[] {
-  const content = contentRef.value?.querySelector<HTMLElement>('.chapter-content')
+function getAnchorBlocks(content = contentRef.value?.querySelector<HTMLElement>('.chapter-content')): HTMLElement[] {
   if (!content) return []
   const blocks = Array.from(content.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR))
   return blocks.length > 0 ? blocks : [content]
 }
 
-function getCurrentAnchor(): ReadingAnchor {
+function getCurrentAnchor(content?: HTMLElement): ReadingAnchor {
   const container = contentRef.value
-  const blocks = getAnchorBlocks()
+  const blocks = getAnchorBlocks(content)
   if (!container || blocks.length === 0) return { paragraphIndex: 0, paragraphOffset: 0 }
   const viewTop = container.getBoundingClientRect().top
   for (let i = 0; i < blocks.length; i++) {
@@ -866,9 +890,9 @@ function getCurrentAnchor(): ReadingAnchor {
   return { paragraphIndex: blocks.length - 1, paragraphOffset: 1 }
 }
 
-function scrollToAnchor(anchor: ReadingAnchor) {
+function scrollToAnchor(anchor: ReadingAnchor, content?: HTMLElement) {
   const container = contentRef.value
-  const blocks = getAnchorBlocks()
+  const blocks = getAnchorBlocks(content)
   if (!container || blocks.length === 0) return
   const block = blocks[Math.min(anchor.paragraphIndex, blocks.length - 1)]
   const rect = block.getBoundingClientRect()
@@ -1474,7 +1498,8 @@ async function setPageMode(mode: 'scroll' | 'waterfall') {
 // ── Lifecycle ────────────────────────────────────────────────
 // 取屏幕坐标处文字所在行的顶部（Chrome / Safari 用 caretRangeFromPoint，Firefox 用 caretPositionFromPoint）
 function lineTopAtPoint(x: number, y: number, container: Element): number | null {
-  const doc = document as Document & {
+  // 摸鱼模式下正文在画中画小窗里：用正文所在的文档测量，而不是主页面的 document
+  const doc = container.ownerDocument as Document & {
     caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
   }
   let node: Node | null = null
@@ -1482,14 +1507,14 @@ function lineTopAtPoint(x: number, y: number, container: Element): number | null
   if (doc.caretPositionFromPoint) {
     const pos = doc.caretPositionFromPoint(x, y)
     if (pos) { node = pos.offsetNode; offset = pos.offset }
-  } else if (document.caretRangeFromPoint) {
-    const r = document.caretRangeFromPoint(x, y)
+  } else if (doc.caretRangeFromPoint) {
+    const r = doc.caretRangeFromPoint(x, y)
     if (r) { node = r.startContainer; offset = r.startOffset }
   }
   if (!node || node.nodeType !== Node.TEXT_NODE || !container.contains(node)) return null
   const len = node.textContent?.length ?? 0
   if (len === 0) return null
-  const range = document.createRange()
+  const range = doc.createRange()
   const start = Math.min(offset, len - 1)
   range.setStart(node, start)
   range.setEnd(node, start + 1)
@@ -1546,6 +1571,65 @@ function textAlignedPageDistance(el: HTMLElement, lineHeightPx: number): number 
   return fallback
 }
 
+// ── 摸鱼模式 ─────────────────────────────────────────────────
+// 阅读区整块搬进画中画小窗（或就地换伪装样式）；搬移会让滚动归零，所以前后按段落锚点保存 / 恢复位置。
+// 瀑布流里取屏幕顶部所在的那一章，在它的正文内算锚点
+interface StealthAnchor { chapter: number | null; anchor: ReadingAnchor }
+const STEALTH_PALETTE_OPTIONS: { value: StealthPalette; label: string }[] = [
+  { value: 'auto', label: '跟随系统' },
+  { value: 'dark', label: '深色' },
+  { value: 'light', label: '浅色' },
+]
+const pageRef = ref<HTMLElement | null>(null)
+const systemDark = usePreferredDark()
+
+function topWaterfallChapter(): HTMLElement | null {
+  const container = contentRef.value
+  if (!container) return null
+  const viewTop = container.getBoundingClientRect().top
+  const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-chapter-index]'))
+  return sections.find(el => el.getBoundingClientRect().bottom > viewTop) ?? null
+}
+
+function captureStealthAnchor(): StealthAnchor {
+  if (readerStore.settings.pageMode !== 'waterfall') return { chapter: null, anchor: getCurrentAnchor() }
+  const section = topWaterfallChapter()
+  const content = section?.querySelector<HTMLElement>('.chapter-content') ?? undefined
+  return {
+    chapter: section ? parseInt(section.getAttribute('data-chapter-index') || '0') : null,
+    anchor: content ? getCurrentAnchor(content) : { paragraphIndex: 0, paragraphOffset: 0 },
+  }
+}
+
+async function restoreStealthAnchor(value: unknown) {
+  const v = value as StealthAnchor | null
+  if (!v) return
+  stopRestore?.()
+  restoringPosition = true
+  try {
+    await nextTick()
+    await document.fonts.ready
+    const container = contentRef.value
+    if (!container) return
+    if (v.chapter == null) {
+      scrollToAnchor(v.anchor)
+      return
+    }
+    const content = container.querySelector<HTMLElement>(`[data-chapter-index="${v.chapter}"] .chapter-content`)
+    if (content) scrollToAnchor(v.anchor, content)
+  } finally {
+    // 让本次搬移触发的 scroll 事件先处理完，再恢复保存进度
+    requestAnimationFrame(() => { restoringPosition = false })
+  }
+}
+
+const stealth = useStealthMode(pageRef, {
+  captureAnchor: captureStealthAnchor,
+  restoreAnchor: restoreStealthAnchor,
+  onKeydown: e => handleKeydown(e),
+})
+onBeforeUnmount(() => stealth.dispose())
+
 function handleKeydown(e: KeyboardEvent) {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if ((e.target as HTMLElement | null)?.isContentEditable) return
@@ -1555,8 +1639,13 @@ function handleKeydown(e: KeyboardEvent) {
     askVisible.value = false
     return
   }
-  if (isPdf.value || settingsPanelVisible.value || tocVisible.value || askVisible.value) return
   const action = readerKeyAction(e)
+  if (action === 'stealth') {
+    e.preventDefault()
+    if (!isPdf.value && !e.repeat) stealth.toggle()
+    return
+  }
+  if (isPdf.value || settingsPanelVisible.value || tocVisible.value || askVisible.value) return
   if (!action) return
   e.preventDefault()
   const current = reader.currentChapterIndex.value
@@ -2654,4 +2743,28 @@ onUnmounted(() => {
   line-height: 1.6;
   color: var(--reader-text-secondary);
 }
+
+/* ── 摸鱼模式：只留正文，低对比配色（stealthPalette），融入工作界面 ── */
+.reader--stealth .reader-nav,
+.reader--stealth .reader-dock,
+.reader--stealth .side-tools,
+.reader--stealth .chapter-head,
+.reader--stealth .chapter-end,
+.reader--stealth .listen-bar,
+.reader--stealth .recap-card,
+.reader--stealth .offline-notice { display: none !important; }
+.reader--stealth .reader-content { scrollbar-width: none; }
+.reader--stealth .reader-content::-webkit-scrollbar { display: none; }
+.reader--stealth .paper {
+  width: 100% !important;
+  margin: 0;
+  min-height: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.reader--stealth .chapter-content { transition: opacity 0.2s ease; }
+/* 鼠标不在阅读区上时文字再淡一档 */
+.reader--stealth:not(:hover) .chapter-content { opacity: 0.55; }
 </style>
