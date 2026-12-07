@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readerPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, nightToggleTheme, migrateReaderTheme, isImagePage, onAccentColor } from './reader-style'
+import { readerPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, nightToggleTheme, migrateReaderTheme, isImagePage, onAccentColor, stealthPalette, supportsDocumentPip, viewOf } from './reader-style'
 
 describe('readerPalette', () => {
   it('uses fixed 靛青 colours matching the site theme, accent follows the site accent', () => {
@@ -160,5 +160,48 @@ describe('readerPalette on-accent', () => {
     expect(readerPalette('white', '#FFFFFF', '#333333', '#e8923a')['--reader-on-accent']).toBe('#1a2440')
     expect(readerPalette('white', '#FFFFFF', '#333333', '#4338ca')['--reader-on-accent']).toBe('#ffffff')
     expect(readerPalette('night', '#1a1a1a', '#cccccc', '#4338ca')['--reader-on-accent']).toBe('#1a2440')
+  })
+})
+
+describe('stealthPalette', () => {
+  it('dark: VS Code background, dim text, no paper edge', () => {
+    const p = stealthPalette('dark', false)
+    expect(p['--reader-page-bg']).toBe('#1e1e1e')
+    expect(p['--reader-paper-bg']).toBe('#1e1e1e')
+    expect(p['--reader-text']).toBe('#8a8a8a')
+  })
+  it('light: white background, light gray text', () => {
+    const p = stealthPalette('light', true)
+    expect(p['--reader-page-bg']).toBe('#ffffff')
+    expect(p['--reader-paper-bg']).toBe('#ffffff')
+    expect(p['--reader-text']).toBe('#9a9a9a')
+  })
+  it('auto follows the system', () => {
+    expect(stealthPalette('auto', true)['--reader-paper-bg']).toBe('#1e1e1e')
+    expect(stealthPalette('auto', false)['--reader-paper-bg']).toBe('#ffffff')
+  })
+  it('defines the same variable names as the normal palette', () => {
+    const normal = Object.keys(readerPalette('indigo', '#ffffff', '#1a2440'))
+    expect(Object.keys(stealthPalette('dark', false)).sort()).toEqual(normal.sort())
+  })
+})
+
+describe('supportsDocumentPip', () => {
+  it('detects the API', () => {
+    expect(supportsDocumentPip({} as Window)).toBe(false)
+    expect(supportsDocumentPip({ documentPictureInPicture: {} } as unknown as Window)).toBe(true)
+  })
+})
+
+describe('viewOf', () => {
+  it('returns the window the element lives in (the pip window when moved there)', () => {
+    const pipWin = { requestAnimationFrame: () => 1 } as unknown as Window
+    const el = { ownerDocument: { defaultView: pipWin } } as unknown as Element
+    expect(viewOf(el)).toBe(pipWin)
+  })
+  it('falls back to the global window', () => {
+    expect(viewOf(null)).toBe(globalThis.window)
+    const detached = { ownerDocument: { defaultView: null } } as unknown as Element
+    expect(viewOf(detached)).toBe(globalThis.window)
   })
 })

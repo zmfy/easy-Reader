@@ -22,6 +22,12 @@ describe('readerKeyAction', () => {
     expect(readerKeyAction(key('B', { shiftKey: true }))).toBe('bookmark')
   })
 
+  it('maps backquote to stealth mode', () => {
+    expect(readerKeyAction(key('`'))).toBe('stealth')
+    expect(readerKeyAction({ ...key('Dead'), code: 'Backquote' })).toBe('stealth')  // 部分输入法下 key 不是 `
+    expect(readerKeyAction(key('`', { ctrlKey: true }))).toBeNull()
+  })
+
   it('ignores combinations with ctrl / alt / meta (browser shortcuts)', () => {
     expect(readerKeyAction(key('ArrowLeft', { altKey: true }))).toBeNull()
     expect(readerKeyAction(key('b', { ctrlKey: true }))).toBeNull()
