@@ -84,8 +84,9 @@
           <el-tooltip :content="nightMode ? '切换到日间' : '切换到夜间'" placement="left" :show-after="300">
             <button class="side-tool" :aria-label="nightMode ? '切换到日间' : '切换到夜间'" @click="toggleNight"><component :is="nightMode ? IconSun : IconMoon" :size="20" :stroke-width="1.75" /></button>
           </el-tooltip>
-          <el-tooltip content="摸鱼模式（`）" placement="left" :show-after="300">
-            <button class="side-tool" aria-label="摸鱼模式（`）" @click="stealth.toggle()"><IconEyeOff :size="20" :stroke-width="1.75" /></button>
+          <!-- 进入后按钮随正文搬走、收不到 mouseleave：用 disabled 收起提示，免得浮在原页面上 -->
+          <el-tooltip content="摸鱼模式（`）" placement="left" :show-after="300" :disabled="stealth.active.value">
+            <button class="side-tool" aria-label="摸鱼模式（`）" @click="toggleStealth"><IconEyeOff :size="20" :stroke-width="1.75" /></button>
           </el-tooltip>
           <el-tooltip content="阅读设置" placement="left" :show-after="300">
             <button class="side-tool" aria-label="阅读设置" @click="settingsPanelVisible = true"><IconSettings :size="20" :stroke-width="1.75" /></button>
@@ -539,7 +540,7 @@ import type { PDFDocumentProxy } from '@/utils/pdf'
 import PdfPage from '@/components/PdfPage.vue'
 import type { ReaderTheme, ReadingAnchor, OrganizeStatus } from '@/types'
 import { readerKeyAction, pageScrollDistance, alignedPageDistance, contentTapAction } from '@/utils/reader-keys'
-import { readerPalette, stealthPalette, type StealthPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, isEinkTheme, nightToggleTheme, isImagePage } from '@/utils/reader-style'
+import { readerPalette, stealthPalette, viewOf, type StealthPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, isEinkTheme, nightToggleTheme, isImagePage } from '@/utils/reader-style'
 import { libraryApi } from '@/api/library'
 import { settingsApi } from '@/api/settings'
 import { historyApi } from '@/api/history'
@@ -799,7 +800,7 @@ async function retryWaterfall() {
 // container is tall enough to be scrollable (with a 300px trigger margin).
 async function fillWaterfallIfNeeded() {
   await nextTick()
-  await new Promise<void>(r => requestAnimationFrame(() => r()))
+  await new Promise<void>(r => viewOf(contentRef.value).requestAnimationFrame(() => r()))
   const container = contentRef.value
   if (!container) return
   while (hasMoreChapters.value && !waterfallLoading.value && !waterfallError.value) {
@@ -807,7 +808,7 @@ async function fillWaterfallIfNeeded() {
     const nextIndex = waterfallChapters.value[waterfallChapters.value.length - 1].index + 1
     await loadWaterfallChapter(nextIndex)
     await nextTick()
-    await new Promise<void>(r => requestAnimationFrame(() => r()))
+    await new Promise<void>(r => viewOf(contentRef.value).requestAnimationFrame(() => r()))
   }
 }
 
@@ -817,7 +818,7 @@ async function initWaterfall() {
   await loadWaterfallChapter(startIndex)
   await nextTick()
   if (contentRef.value) contentRef.value.scrollTop = 0
-  requestAnimationFrame(() => {
+  viewOf(contentRef.value).requestAnimationFrame(() => {
     if (contentRef.value) contentRef.value.scrollTop = 0
   })
   await fillWaterfallIfNeeded()
@@ -859,6 +860,8 @@ function updateToolbarOnScroll(scrollTop: number) {
 // ── Scroll handler ───────────────────────────────────────────
 let saveTimer: ReturnType<typeof setTimeout>
 let scrollRaf = 0
+// 正文所在窗口：摸鱼模式下是画中画小窗，取消动画帧时要用同一个窗口
+let scrollRafView: Window = window
 
 // ── 章节模式：章内阅读位置 ──────────────────────────────────
 // 以「屏幕顶部所在段落的序号 + 该段落已读过的比例」记录位置，与字号、页面宽度、
@@ -959,7 +962,8 @@ function handleScroll() {
   if (readerStore.settings.pageMode === 'waterfall') {
     // 每帧最多处理一次，避免每个 scroll 事件都遍历章节 DOM
     if (scrollRaf) return
-    scrollRaf = requestAnimationFrame(() => {
+    scrollRafView = viewOf(contentRef.value)
+    scrollRaf = scrollRafView.requestAnimationFrame(() => {
       scrollRaf = 0
       if (contentRef.value) handleWaterfallScroll(contentRef.value.scrollTop)
     })
@@ -1115,7 +1119,7 @@ async function jumpToBookmark(chapterIndex: number, scrollTop: number) {
   void el.scrollHeight
   el.scrollTop = scrollTop
   // 再补一帧兜底（字体 fallback 可能还有一次 reflow）
-  requestAnimationFrame(() => {
+  viewOf(el).requestAnimationFrame(() => {
     el.scrollTop = scrollTop
   })
 }
@@ -1608,7 +1612,8 @@ async function restoreStealthAnchor(value: unknown) {
   restoringPosition = true
   try {
     await nextTick()
-    await document.fonts.ready
+    // 小窗是新文档，网页字体要在小窗里重新加载：等正文所在文档的字体就绪再定位
+    await viewOf(contentRef.value).document.fonts.ready
     const container = contentRef.value
     if (!container) return
     if (v.chapter == null) {
@@ -1619,7 +1624,7 @@ async function restoreStealthAnchor(value: unknown) {
     if (content) scrollToAnchor(v.anchor, content)
   } finally {
     // 让本次搬移触发的 scroll 事件先处理完，再恢复保存进度
-    requestAnimationFrame(() => { restoringPosition = false })
+    viewOf(contentRef.value).requestAnimationFrame(() => { restoringPosition = false })
   }
 }
 
@@ -1629,6 +1634,16 @@ const stealth = useStealthMode(pageRef, {
   onKeydown: e => handleKeydown(e),
 })
 onBeforeUnmount(() => stealth.dispose())
+
+// 进入时收起抽屉：抽屉在原页面上（teleport 到主文档），开着会把目录、章节名留在原页面上
+function toggleStealth() {
+  if (!stealth.active.value) {
+    tocVisible.value = false
+    askVisible.value = false
+    settingsPanelVisible.value = false
+  }
+  return stealth.toggle()
+}
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
@@ -1642,7 +1657,7 @@ function handleKeydown(e: KeyboardEvent) {
   const action = readerKeyAction(e)
   if (action === 'stealth') {
     e.preventDefault()
-    if (!isPdf.value && !e.repeat) stealth.toggle()
+    if (!isPdf.value && !e.repeat) toggleStealth()
     return
   }
   if (isPdf.value || settingsPanelVisible.value || tocVisible.value || askVisible.value) return
@@ -1726,7 +1741,7 @@ onBeforeUnmount(() => {
 })
 
 onUnmounted(() => {
-  cancelAnimationFrame(scrollRaf)
+  scrollRafView.cancelAnimationFrame(scrollRaf)
   window.removeEventListener('keydown', handleKeydown)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   if (pdfBlobUrl.value) URL.revokeObjectURL(pdfBlobUrl.value)

@@ -161,6 +161,14 @@ export function stealthPalette(pref: StealthPalette, systemDark: boolean): Recor
   }
 }
 
+/**
+ * 元素所在的窗口：摸鱼模式下正文被搬进画中画小窗，动画帧要在小窗上调度——
+ * 主标签页被切走 / 遮住时，主窗口的 requestAnimationFrame 会暂停
+ */
+export function viewOf(el: Element | null | undefined): Window {
+  return el?.ownerDocument?.defaultView ?? (globalThis.window as Window)
+}
+
 /** 浏览器是否支持文档画中画（Chrome / Edge 116+ 桌面版） */
 export function supportsDocumentPip(win: Window): boolean {
   return 'documentPictureInPicture' in win

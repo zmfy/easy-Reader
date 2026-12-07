@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readerPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, nightToggleTheme, migrateReaderTheme, isImagePage, onAccentColor, stealthPalette, supportsDocumentPip } from './reader-style'
+import { readerPalette, hideLeadingTitle, countChapterChars, isDarkReaderTheme, nightToggleTheme, migrateReaderTheme, isImagePage, onAccentColor, stealthPalette, supportsDocumentPip, viewOf } from './reader-style'
 
 describe('readerPalette', () => {
   it('uses fixed 靛青 colours matching the site theme, accent follows the site accent', () => {
@@ -190,5 +190,18 @@ describe('supportsDocumentPip', () => {
   it('detects the API', () => {
     expect(supportsDocumentPip({} as Window)).toBe(false)
     expect(supportsDocumentPip({ documentPictureInPicture: {} } as unknown as Window)).toBe(true)
+  })
+})
+
+describe('viewOf', () => {
+  it('returns the window the element lives in (the pip window when moved there)', () => {
+    const pipWin = { requestAnimationFrame: () => 1 } as unknown as Window
+    const el = { ownerDocument: { defaultView: pipWin } } as unknown as Element
+    expect(viewOf(el)).toBe(pipWin)
+  })
+  it('falls back to the global window', () => {
+    expect(viewOf(null)).toBe(globalThis.window)
+    const detached = { ownerDocument: { defaultView: null } } as unknown as Element
+    expect(viewOf(detached)).toBe(globalThis.window)
   })
 })
