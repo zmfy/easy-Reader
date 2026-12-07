@@ -20,6 +20,8 @@ const defaultSettings: ReaderSettings = {
   pageMode: 'scroll',
   imageFit: 'height',
   tapPaging: true,
+  stealthPalette: 'auto',
+  stealthFontSize: 14,
 }
 
 // backgroundColor：纸张（阅读区）颜色；pageBg：纸张外围颜色，取同色系更深一档（深色主题也比纸张暗），

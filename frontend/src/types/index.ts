@@ -180,6 +180,10 @@ export interface ReaderSettings {
   imageFit: 'height' | 'width'
   /** 点击屏幕：左右两侧翻页、中间呼出菜单（所有主题）；关闭时点哪里都只呼出菜单 */
   tapPaging: boolean
+  /** 摸鱼模式配色：跟随系统 / 深色 / 浅色 */
+  stealthPalette?: 'auto' | 'dark' | 'light'
+  /** 摸鱼模式字号（px） */
+  stealthFontSize?: number
 }
 
 export type ScanStage = 'walking' | 'fingerprinting' | 'dedup' | 'staging' | 'ai_fill'

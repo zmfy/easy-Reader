@@ -134,6 +134,38 @@ export function readerPalette(theme: ReaderTheme, paperBg: string, text: string,
   }
 }
 
+export type StealthPalette = 'auto' | 'dark' | 'light'
+
+/**
+ * 摸鱼模式配色：低对比、无彩色，纸张与外围同色（看不出纸张边界），融入工作界面。
+ * 深色取 VS Code 编辑器底色，浅色取白底；auto 跟随系统深浅色。
+ */
+export function stealthPalette(pref: StealthPalette, systemDark: boolean): Record<string, string> {
+  const dark = pref === 'dark' || (pref === 'auto' && systemDark)
+  const bg = dark ? '#1e1e1e' : '#ffffff'
+  const text = dark ? '#8a8a8a' : '#9a9a9a'
+  return {
+    '--reader-page-bg': bg,
+    '--reader-paper-bg': bg,
+    '--reader-text': text,
+    '--reader-text-secondary': text,
+    '--reader-divider': 'transparent',
+    '--reader-panel-bg': bg,
+    '--reader-panel-shadow': 'none',
+    '--reader-accent': text,
+    '--reader-on-accent': bg,
+    '--reader-accent-weak': bg,
+    '--reader-hover-bg': 'transparent',
+    '--reader-active-bg': 'transparent',
+    '--reader-text-2': text,
+  }
+}
+
+/** 浏览器是否支持文档画中画（Chrome / Edge 116+ 桌面版） */
+export function supportsDocumentPip(win: Window): boolean {
+  return 'documentPictureInPicture' in win
+}
+
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 function decodeEntities(s: string): string {
