@@ -1,11 +1,13 @@
-export type ReaderKeyAction = 'prevChapter' | 'nextChapter' | 'pageDown' | 'pageUp' | 'bookmark'
+export type ReaderKeyAction = 'prevChapter' | 'nextChapter' | 'pageDown' | 'pageUp' | 'bookmark' | 'stealth'
 
-type KeyLike = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>
+type KeyLike = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> & { code?: string }
 
 /** 阅读器键盘快捷键：← / → 翻章；↓ / 空格 / PageDown 下翻一屏（↑ / Shift+空格 / PageUp 上翻）；B 加书签 */
 export function readerKeyAction(e: KeyLike): ReaderKeyAction | null {
   // 带 Ctrl / Alt / Meta 的组合键留给浏览器（如 Alt+← 后退）
   if (e.ctrlKey || e.altKey || e.metaKey) return null
+  // 摸鱼模式：` 键（按物理键位识别，部分输入法下 key 不是 `）
+  if (e.key === '`' || e.code === 'Backquote') return 'stealth'
   switch (e.key) {
     case 'ArrowLeft': return 'prevChapter'
     case 'ArrowRight': return 'nextChapter'
