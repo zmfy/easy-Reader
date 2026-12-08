@@ -31,8 +31,9 @@ export const authApi = {
   me: () =>
     http.get<ApiResponse<User>>('/auth/me'),
 
-  changePassword: (currentPassword: string, newPassword: string) =>
-    http.post<ApiResponse<AuthData>>('/auth/password', { currentPassword, newPassword }),
+  // allowWeak：用户已确认使用简单密码的风险，后端只校验长度
+  changePassword: (currentPassword: string, newPassword: string, allowWeak = false) =>
+    http.post<ApiResponse<AuthData>>('/auth/password', { currentPassword, newPassword, ...(allowWeak ? { allowWeak: true } : {}) }),
 
   refresh: (refreshToken: string) =>
     http.post<ApiResponse<{ accessToken: string; refreshToken: string }>>('/auth/refresh', { refreshToken }),

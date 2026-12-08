@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { getDb } from '../db';
 import { authAllowingPasswordChange, generateTokens, verifyRefreshToken } from '../middleware/auth';
 import { credentialLimiter, registerLimiter, refreshLimiter } from '../middleware/rate-limit';
-import { strongPasswordSchema } from '../utils/password-policy';
+import { strongPasswordSchema, weakPasswordSchema } from '../utils/password-policy';
 import { successResponse, errorResponse } from '../utils/response';
 import { User } from '../types';
 
@@ -16,9 +16,14 @@ const loginSchema = z.object({
   password: z.string().min(1).max(100),
 });
 
+// allowWeak：用户在改密码页确认过风险，只按简单密码规则校验
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(100),
-  newPassword: strongPasswordSchema,
+  newPassword: z.string(),
+  allowWeak: z.boolean().optional(),
+}).superRefine((v, ctx) => {
+  const r = (v.allowWeak ? weakPasswordSchema : strongPasswordSchema).safeParse(v.newPassword);
+  if (!r.success) r.error.issues.forEach(i => ctx.addIssue({ ...i, path: ['newPassword'] }));
 });
 
 const registerSchema = z.object({

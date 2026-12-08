@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
-import { strongPasswordSchema, markDefaultPasswordUsers, DEFAULT_ADMIN_PASSWORD } from '../../src/utils/password-policy';
+import { strongPasswordSchema, weakPasswordSchema, markDefaultPasswordUsers, DEFAULT_ADMIN_PASSWORD } from '../../src/utils/password-policy';
 
 describe('strongPasswordSchema', () => {
   it.each(['Abcdef1!', 'Xy9#xxxxxxxx'])('accepts %p', (p) => {
@@ -18,6 +18,22 @@ describe('strongPasswordSchema', () => {
     const r = strongPasswordSchema.safeParse(p);
     expect(r.success).toBe(false);
     if (msg) expect(r.error!.issues.map(i => i.message).join()).toContain(msg);
+  });
+});
+
+describe('weakPasswordSchema', () => {
+  it.each(['123456', 'abcdef', 'mypassword'])('accepts %p', (p) => {
+    expect(weakPasswordSchema.safeParse(p).success).toBe(true);
+  });
+
+  it.each([
+    ['12345', '至少6位'],
+    [DEFAULT_ADMIN_PASSWORD, 'admin123'],
+    ['x'.repeat(101), '最长'],
+  ])('rejects %p', (p, msg) => {
+    const r = weakPasswordSchema.safeParse(p);
+    expect(r.success).toBe(false);
+    expect(r.error!.issues.map(i => i.message).join()).toContain(msg);
   });
 });
 

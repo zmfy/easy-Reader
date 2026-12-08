@@ -19,8 +19,25 @@ export function passwordRules(password: string, confirm: string): PasswordRules 
   }
 }
 
-export function passwordValid(rules: PasswordRules): boolean {
+export function passwordValid(rules: PasswordRules | WeakPasswordRules | Record<string, boolean>): boolean {
   return Object.values(rules).every(Boolean)
+}
+
+/** 与后端 weakPasswordSchema 一致：用户确认风险后只要求长度，且不能是公开的初始密码 */
+export const DEFAULT_ADMIN_PASSWORD = 'admin123'
+
+export interface WeakPasswordRules {
+  minLen: boolean
+  notDefault: boolean
+  matched: boolean
+}
+
+export function weakPasswordRules(password: string, confirm: string): WeakPasswordRules {
+  return {
+    minLen: password.length >= 6 && password.length <= 100,
+    notDefault: password.length > 0 && password !== DEFAULT_ADMIN_PASSWORD,
+    matched: password.length > 0 && password === confirm,
+  }
 }
 
 // 生成密码用的字符：去掉 O0 Il1 等容易看错的字符，符号只用常见、好输入的

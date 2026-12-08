@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generatePassword, passwordRules, passwordValid } from './password-policy'
+import { generatePassword, passwordRules, passwordValid, weakPasswordRules } from './password-policy'
 
 describe('passwordRules', () => {
   it('passes a strong password that is confirmed', () => {
@@ -27,6 +27,16 @@ describe('passwordRules', () => {
 
   it('rejects the default admin password', () => {
     expect(passwordValid(passwordRules('admin123', 'admin123'))).toBe(false)
+  })
+})
+
+describe('weakPasswordRules', () => {
+  it('只要求 6 位以上、不是 admin123、两次一致', () => {
+    expect(passwordValid(weakPasswordRules('123456', '123456'))).toBe(true)
+    expect(weakPasswordRules('12345', '12345').minLen).toBe(false)
+    expect(weakPasswordRules('admin123', 'admin123').notDefault).toBe(false)
+    expect(weakPasswordRules('123456', '1234567').matched).toBe(false)
+    expect(weakPasswordRules('', '').notDefault).toBe(false)
   })
 })
 

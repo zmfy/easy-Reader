@@ -9,8 +9,17 @@ export const readerApi = {
   getChapters: (bookId: string) =>
     http.get<ApiResponse<{ chapters: Chapter[]; format: string; pdfUsePlugin?: boolean; version?: string }>>(`/reader/${bookId}/chapters`),
 
+  // 整本下载（浏览器原生 PDF 预览用）：大文件可能超过默认 30 秒，不设超时
   getRaw: (bookId: string) =>
-    http.get(`/reader/${bookId}/raw`, { responseType: 'arraybuffer' }),
+    http.get(`/reader/${bookId}/raw`, { responseType: 'arraybuffer', timeout: 0 }),
+
+  // 分段读取原文件 [start, end)：返回 206 + Content-Range；服务器不支持 Range 时会是 200 + 整个文件
+  getRawRange: (bookId: string, start: number, end: number) =>
+    http.get<ArrayBuffer>(`/reader/${bookId}/raw`, {
+      responseType: 'arraybuffer',
+      headers: { Range: `bytes=${start}-${end - 1}` },
+      timeout: 120000,
+    }),
 
   getChapterContent: (bookId: string, index: number) =>
     http.get<ApiResponse<{ index: number; content: string }>>(`/reader/${bookId}/chapter/${index}`),

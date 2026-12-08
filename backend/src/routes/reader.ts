@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { randomUUID as uuidv4 } from 'crypto';
 import fs from 'fs';
+import path from 'path';
 import { z } from 'zod';
 import { getDb } from '../db';
 import { authMiddleware } from '../middleware/auth';
@@ -159,12 +160,22 @@ router.get('/:bookId/raw', authMiddleware, (req: Request, res: Response) => {
     epub: 'application/epub+zip',
   };
   const mime = mimeMap[book.file_format.toLowerCase()] || 'application/octet-stream';
-  const stat = fs.statSync(book.file_path);
 
-  res.setHeader('Content-Type', mime);
-  res.setHeader('Content-Disposition', 'inline');
-  res.setHeader('Content-Length', stat.size);
-  fs.createReadStream(book.file_path).pipe(res);
+  // sendFile 支持 Range（206 / 416）：前端 pdf.js 按需分段读取，大 PDF 不必整本下载
+  res.sendFile(path.resolve(book.file_path), {
+    dotfiles: 'allow',
+    cacheControl: false,
+    headers: { 'Content-Type': mime, 'Content-Disposition': 'inline' },
+  }, (err: (Error & { status?: number }) | undefined) => {
+    if (!err || res.headersSent) return;
+    if (err.status === 416) {
+      // 请求的范围超出文件大小：按规范告知实际大小
+      res.setHeader('Content-Range', `bytes */${fs.statSync(book.file_path).size}`);
+      res.status(416).end();
+      return;
+    }
+    errorResponse(res, 500, 'INTERNAL_ERROR', '无法读取文件');
+  });
 });
 
 // GET /api/reader/:bookId/chapter/:index[?format=html|blocks]

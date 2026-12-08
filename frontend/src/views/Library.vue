@@ -1,6 +1,6 @@
 <template>
   <DefaultLayout>
-    <div class="library-page">
+    <div ref="pageRef" class="library-page">
       <!-- 书库为空：管理入口展开成大卡片，引导第一次导入 -->
       <LibraryManageCard v-if="authStore.isAdmin && libraryEmpty" expanded @changed="fetchBooks" />
       <div class="page-header">
@@ -133,7 +133,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, reactive } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, reactive } from 'vue'
 import { IconSearch, IconHelpCircle, IconFilter, IconBooks } from '@tabler/icons-vue'
 import { useRouter, useRoute } from 'vue-router'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
@@ -143,6 +143,7 @@ import { libraryApi } from '@/api/library'
 import { useAuthStore } from '@/stores/auth'
 import type { Book } from '@/types'
 import { toCategoryOptions, type CategoryOption } from '@/utils/category'
+import { fillRowPageSize, pageKeepingFirstItem, GRID_NARROW, GRID_WIDE } from '@/utils/library-page-size'
 
 const router = useRouter()
 const route = useRoute()
@@ -260,8 +261,44 @@ function debouncedSearch() {
   }, 300)
 }
 
-onMounted(fetchBooks)
+// 每页本数按每行能放几本取整行（约 24 本），窗口变宽变窄时重新计算
+const pageRef = ref<HTMLElement | null>(null)
+
+function currentPageSize(): number {
+  const el = pageRef.value
+  if (!el) return pagination.pageSize
+  const style = getComputedStyle(el)
+  const width = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  const { minCard, gap } = window.matchMedia('(max-width: 480px)').matches ? GRID_NARROW : GRID_WIDE
+  return fillRowPageSize(width, minCard, gap)
+}
+
+let resizeObserver: ResizeObserver | null = null
+let resizeTimer: ReturnType<typeof setTimeout>
+function onResize() {
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    const size = currentPageSize()
+    if (size === pagination.pageSize) return
+    pagination.page = pageKeepingFirstItem(pagination.page, pagination.pageSize, size)
+    pagination.pageSize = size
+    fetchBooks()
+  }, 200)
+}
+
+onMounted(() => {
+  pagination.pageSize = currentPageSize()
+  fetchBooks()
+  if (pageRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(onResize)
+    resizeObserver.observe(pageRef.value)
+  }
+})
 onMounted(fetchCategories)
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  clearTimeout(resizeTimer)
+})
 </script>
 
 <style scoped>
