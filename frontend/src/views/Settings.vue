@@ -711,7 +711,8 @@ const updateStatusText = computed(() => {
   const st = updateStatus.value
   if (!st) return ''
   if (!st.noticeEnabled) return '已关闭更新检查'
-  const newer = st.newer.length ? `有新版本 v${st.newer[0].version}${st.currentVersion ? '' : '（当前版本未知）'}` : ''
+  const where = st.channel === 'fnos' ? '，请在飞牛应用中心更新' : ''
+  const newer = st.newer.length ? `有新版本 v${st.newer[0].version}${st.currentVersion ? '' : '（当前版本未知）'}${where}` : ''
   if (st.error) {
     const d = parseServerTime(st.checkedAt)
     const pad = (n: number) => String(n).padStart(2, '0')

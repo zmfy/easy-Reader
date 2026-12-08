@@ -13,6 +13,8 @@ services:
       - ${TRIM_PKGVAR:?}/data:/app/data
     environment:
       - TZ=Asia/Shanghai
+      # 飞牛应用中心安装：只提醒大版本（修订版不上架飞牛），提示去应用中心更新
+      - INSTALL_CHANNEL=fnos
       # 以应用用户运行（飞牛要求服务不以 root 长期运行；书库里新建的文件归应用用户，文件管理器里能改能删）
       - PUID=${TRIM_UID:-}
       - PGID=${TRIM_GID:-}

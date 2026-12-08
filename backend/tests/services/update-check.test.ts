@@ -11,6 +11,8 @@ import {
   startUpdateChecker,
   isNoticeEnabled,
   applyUpdateCheckerSetting,
+  releasesForChannel,
+  installChannel,
 } from '../../src/services/update-check';
 import { UPDATE_BRANCH, VERSION_SUFFIX } from '../../src/edition';
 
@@ -367,5 +369,38 @@ describe('startUpdateChecker', () => {
     const st = getUpdateStatus(db);
     expect(st.noticeEnabled).toBe(false);
     expect(st.envDisabled).toBe(true);
+  });
+});
+
+describe('飞牛渠道只提醒大版本', () => {
+  const rel = (version: string) => ({ version, date: null, intro: '', sections: [] });
+  const newer = [rel('1.12.1'), rel('1.12.0'), rel('1.11.7'), rel('1.11.6')];
+
+  test('普通安装：全部提醒', () => {
+    expect(releasesForChannel(newer, '1.11.5', null).map(r => r.version)).toEqual(['1.12.1', '1.12.0', '1.11.7', '1.11.6']);
+  });
+
+  test('飞牛：同一大版本内的修订版不提醒', () => {
+    expect(releasesForChannel(newer, '1.11.5', 'fnos').map(r => r.version)).toEqual(['1.12.1', '1.12.0']);
+    expect(releasesForChannel([rel('1.11.6')], '1.11.5', 'fnos')).toEqual([]);
+    expect(releasesForChannel([rel('2.0.0')], '1.11.5', 'fnos').map(r => r.version)).toEqual(['2.0.0']);
+  });
+
+  test('当前版本未知时不筛选', () => {
+    expect(releasesForChannel(newer, null, 'fnos')).toHaveLength(4);
+  });
+
+  test('INSTALL_CHANNEL 环境变量', () => {
+    const old = process.env.INSTALL_CHANNEL;
+    try {
+      process.env.INSTALL_CHANNEL = 'fnOS ';
+      expect(installChannel()).toBe('fnos');
+      process.env.INSTALL_CHANNEL = 'docker';
+      expect(installChannel()).toBeNull();
+      delete process.env.INSTALL_CHANNEL;
+      expect(installChannel()).toBeNull();
+    } finally {
+      if (old === undefined) delete process.env.INSTALL_CHANNEL; else process.env.INSTALL_CHANNEL = old;
+    }
   });
 });

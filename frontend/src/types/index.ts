@@ -539,6 +539,8 @@ export interface UpdateStatus {
   newer: Release[]
   usageStatsEnabled: boolean
   usageStatsEnvDisabled: boolean
+  /** 'fnos' = 飞牛应用中心安装：只提醒大版本，更新去应用中心 */
+  channel?: 'fnos' | null
 }
 
 // ── HTTPS（使用自己的证书）────────────────────────────────
