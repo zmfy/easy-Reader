@@ -22,12 +22,12 @@ describe('strongPasswordSchema', () => {
 });
 
 describe('weakPasswordSchema', () => {
-  it.each(['123456', 'abcdef', 'mypassword'])('accepts %p', (p) => {
+  it.each(['12345678', 'abcdefgh', 'mypassword'])('accepts %p', (p) => {
     expect(weakPasswordSchema.safeParse(p).success).toBe(true);
   });
 
   it.each([
-    ['12345', '至少6位'],
+    ['1234567', '至少8位'],
     [DEFAULT_ADMIN_PASSWORD, 'admin123'],
     ['x'.repeat(101), '最长'],
   ])('rejects %p', (p, msg) => {

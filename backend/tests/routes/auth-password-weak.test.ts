@@ -55,21 +55,21 @@ function storedHash(): string {
 
 describe('POST /auth/password 简单密码选项', () => {
   it('不勾选时仍要求强密码', async () => {
-    const r = await change({ newPassword: '123456' });
+    const r = await change({ newPassword: '12345678' });
     expect(r.status).toBe(422);
-    expect(r.body.message).toContain('8');
+    expect(r.body.message).toContain('大写');
     expect(bcrypt.compareSync('admin123', storedHash())).toBe(true);
   });
 
   it('确认风险（allowWeak）后接受简单密码，并解除必须改密码', async () => {
-    const r = await change({ newPassword: '123456', allowWeak: true });
+    const r = await change({ newPassword: '12345678', allowWeak: true });
     expect(r.status).toBe(200);
     expect(r.body.data.user.mustChangePassword).toBe(false);
-    expect(bcrypt.compareSync('123456', storedHash())).toBe(true);
+    expect(bcrypt.compareSync('12345678', storedHash())).toBe(true);
   });
 
   it('简单密码也不能太短，也不能是初始密码', async () => {
-    expect((await change({ newPassword: '12345', allowWeak: true })).status).toBe(422);
+    expect((await change({ newPassword: '1234567', allowWeak: true })).status).toBe(422);
     const r = await change({ newPassword: 'admin123', allowWeak: true });
     expect(r.status).toBe(422);
     expect(bcrypt.compareSync('admin123', storedHash())).toBe(true);

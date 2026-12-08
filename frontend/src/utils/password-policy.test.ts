@@ -31,11 +31,11 @@ describe('passwordRules', () => {
 })
 
 describe('weakPasswordRules', () => {
-  it('只要求 6 位以上、不是 admin123、两次一致', () => {
-    expect(passwordValid(weakPasswordRules('123456', '123456'))).toBe(true)
-    expect(weakPasswordRules('12345', '12345').minLen).toBe(false)
+  it('只要求 8 位以上、不是 admin123、两次一致', () => {
+    expect(passwordValid(weakPasswordRules('12345678', '12345678'))).toBe(true)
+    expect(weakPasswordRules('1234567', '1234567').minLen).toBe(false)
     expect(weakPasswordRules('admin123', 'admin123').notDefault).toBe(false)
-    expect(weakPasswordRules('123456', '1234567').matched).toBe(false)
+    expect(weakPasswordRules('12345678', '123456789').matched).toBe(false)
     expect(weakPasswordRules('', '').notDefault).toBe(false)
   })
 })

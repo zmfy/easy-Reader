@@ -64,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, h, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { IconCheck, IconCopy, IconKey, IconShieldLock, IconWand, IconX } from '@tabler/icons-vue'
@@ -97,18 +97,33 @@ async function copyGenerated() {
   else ElMessage.warning('复制失败，请手动选中密码复制')
 }
 
-// 简单密码：用户在弹窗里确认过风险后才启用，只要求长度且不能是初始密码
+// 简单密码：用户在弹窗里确认过风险和免责声明后才启用，只要求 8 位以上且不能是初始密码
 const weak = ref(false)
+
+// 风险说明 + 免责声明（弹窗渲染在 body 下，scoped 样式不生效，用行内样式 + 主题变量）
+const WEAK_RISKS = [
+  '简单密码更容易被猜中，或被程序批量尝试破解。',
+  '这台 NAS 能从外网访问时，别人登录后可以查看、修改甚至删除你的书库、书架和阅读记录。',
+  '和其他网站共用同一个密码时，任何一处泄露都会连累这里。',
+]
+const WEAK_DISCLAIMER = '免责声明：选择使用简单密码，即表示你已了解并接受上述风险。因密码过于简单或与其他网站共用，'
+  + '导致账号被盗用、数据被查看、修改、删除或泄露等后果，由你自行承担，简单书房及其开发者不承担责任。'
+
+function weakPasswordWarning() {
+  return h('div', { style: 'line-height: 1.7' }, [
+    h('ul', { style: 'margin: 0 0 10px; padding-left: 18px' }, WEAK_RISKS.map(t => h('li', t))),
+    h('p', { style: 'margin: 0; padding: 8px 10px; border-radius: 6px; font-size: 12px; color: var(--text-1); background: var(--bg-2)' }, WEAK_DISCLAIMER),
+  ])
+}
 
 async function onWeakToggle(checked: boolean | string | number) {
   if (!checked) { weak.value = false; return }
   try {
-    await ElMessageBox.confirm(
-      '简单密码更容易被猜中或被批量尝试破解。尤其是这台 NAS 能从外网访问时，别人登录后可以看到、修改甚至删除你的书库和阅读记录。'
-      + '和其他网站用同一个密码时，任何一处泄露都会连累这里。确定仍要使用简单密码吗？',
-      '使用简单密码的风险',
-      { type: 'warning', confirmButtonText: '我了解风险，仍要使用', cancelButtonText: '取消' },
-    )
+    await ElMessageBox.confirm(weakPasswordWarning(), '使用简单密码的风险', {
+      type: 'warning',
+      confirmButtonText: '我已了解风险并同意，仍要使用',
+      cancelButtonText: '取消',
+    })
     weak.value = true
   } catch { /* 取消：保持强密码 */ }
 }
@@ -122,7 +137,7 @@ const strongRuleList = [
   { key: 'matched', label: '两次密码一致' },
 ]
 const weakRuleList = [
-  { key: 'minLen', label: '至少 6 位' },
+  { key: 'minLen', label: '至少 8 位' },
   { key: 'notDefault', label: '不能是初始密码 admin123' },
   { key: 'matched', label: '两次密码一致' },
 ]

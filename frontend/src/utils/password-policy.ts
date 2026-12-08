@@ -23,7 +23,7 @@ export function passwordValid(rules: PasswordRules | WeakPasswordRules | Record<
   return Object.values(rules).every(Boolean)
 }
 
-/** 与后端 weakPasswordSchema 一致：用户确认风险后只要求长度，且不能是公开的初始密码 */
+/** 与后端 weakPasswordSchema 一致：用户确认风险后只要求长度（8 位），且不能是公开的初始密码 */
 export const DEFAULT_ADMIN_PASSWORD = 'admin123'
 
 export interface WeakPasswordRules {
@@ -34,7 +34,7 @@ export interface WeakPasswordRules {
 
 export function weakPasswordRules(password: string, confirm: string): WeakPasswordRules {
   return {
-    minLen: password.length >= 6 && password.length <= 100,
+    minLen: password.length >= 8 && password.length <= 100,
     notDefault: password.length > 0 && password !== DEFAULT_ADMIN_PASSWORD,
     matched: password.length > 0 && password === confirm,
   }
