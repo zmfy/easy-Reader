@@ -731,8 +731,12 @@ const pdfDocFailed = ref(false)
 async function loadPdfDocument() {
   try {
     // pdf.js 体积较大，只在打开 PDF 时按需加载，不影响其他格式的阅读页
-    const [resp, { openPdfDocument }] = await Promise.all([readerApi.getRaw(bookId), import('@/utils/pdf')])
-    pdfDoc.value = await openPdfDocument(resp.data as ArrayBuffer)
+    // 分段读取：只下载正在看的页需要的部分，几百 MB 的 PDF 也不必等整本下载完
+    const { openPdfDocumentRanged } = await import('@/utils/pdf')
+    pdfDoc.value = await openPdfDocumentRanged(async (start, end) => {
+      const resp = await readerApi.getRawRange(bookId, start, end)
+      return { status: resp.status, data: resp.data, contentRange: resp.headers['content-range'] as string | undefined }
+    })
   } catch (err) {
     console.error('[pdf] load document failed', err)
     pdfDocFailed.value = true

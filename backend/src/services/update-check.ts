@@ -3,7 +3,7 @@ import path from 'path';
 import type Database from 'better-sqlite3';
 import { getDb } from '../db';
 import { UPDATE_BRANCH, VERSION_SUFFIX } from '../edition';
-import { Release, parseChangelog, newerReleases } from './changelog';
+import { Release, parseChangelog, newerReleases, compareVersions } from './changelog';
 import { isUsageStatsEnabled, isUsageStatsEnvDisabled, sendUsagePing } from './usage-ping';
 
 const FETCH_TIMEOUT_MS = 8000;
@@ -23,9 +23,26 @@ export interface UpdateStatus {
   newer: Release[];
   usageStatsEnabled: boolean;
   usageStatsEnvDisabled: boolean;
+  /** 安装渠道（环境变量 INSTALL_CHANNEL）：'fnos' = 飞牛应用中心安装，更新要去应用中心 */
+  channel: 'fnos' | null;
 }
 
 type FetchImpl = (url: string, init?: any) => Promise<any>;
+
+// 飞牛应用中心只上架大版本（版本号前两位变化），修订版装不到，提醒了也没法更新
+export function installChannel(): 'fnos' | null {
+  return (process.env.INSTALL_CHANNEL || '').trim().toLowerCase() === 'fnos' ? 'fnos' : null;
+}
+
+function minorLine(version: string): string {
+  return version.split('.').slice(0, 2).join('.') + '.0';
+}
+
+/** 按安装渠道筛选要提醒的新版本：飞牛版只留比当前大版本更新的（如当前 1.11.5 时 1.11.6 不提醒、1.12.0 提醒） */
+export function releasesForChannel(newer: Release[], current: string | null, channel: 'fnos' | null): Release[] {
+  if (channel !== 'fnos' || !current) return newer;
+  return newer.filter(r => compareVersions(minorLine(r.version), minorLine(current)) > 0);
+}
 
 function isEnabled(): boolean {
   return (process.env.UPDATE_CHECK || '').trim().toLowerCase() !== 'off';
@@ -182,9 +199,10 @@ export function getUpdateStatus(db: Database.Database): UpdateStatus {
     envDisabled: !isEnabled(),
     checkedAt: getSetting(db, 'update_checked_at'),
     error: getSetting(db, 'update_check_error') || null,
-    newer: newerReleases(remote, currentVersion),
+    newer: releasesForChannel(newerReleases(remote, currentVersion), currentVersion, installChannel()),
     usageStatsEnabled: isUsageStatsEnabled(db),
     usageStatsEnvDisabled: isUsageStatsEnvDisabled(),
+    channel: installChannel(),
   };
 }
 

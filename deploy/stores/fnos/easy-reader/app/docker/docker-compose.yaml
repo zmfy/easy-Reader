@@ -3,7 +3,7 @@
 # 端口：manifest 的 service_port。书库：向导填的路径 > 数据共享目录「应用文件/EasyReader」> 应用数据目录下的 books
 services:
   easy-reader:
-    image: dls7788/easy-reader:1.11.3
+    image: dls7788/easy-reader:1.11.5
     container_name: easy-reader
     restart: unless-stopped
     ports:
@@ -13,6 +13,8 @@ services:
       - ${TRIM_PKGVAR:?}/data:/app/data
     environment:
       - TZ=Asia/Shanghai
+      # 飞牛应用中心安装：只提醒大版本（修订版不上架飞牛），提示去应用中心更新
+      - INSTALL_CHANNEL=fnos
       # 以应用用户运行（飞牛要求服务不以 root 长期运行；书库里新建的文件归应用用户，文件管理器里能改能删）
       - PUID=${TRIM_UID:-}
       - PGID=${TRIM_GID:-}

@@ -43,6 +43,8 @@
         </label>
         <p v-if="generated" class="gen-tip">已生成并填好，请先复制保存到密码管理器（或让浏览器记住密码），再点「确认修改」。</p>
 
+        <el-checkbox :model-value="weak" class="weak-toggle" @change="onWeakToggle">使用简单密码（不推荐）</el-checkbox>
+
         <ul class="rules">
           <li v-for="r in ruleList" :key="r.key" :class="rules[r.key] ? 'pass' : 'fail'">
             <component :is="rules[r.key] ? IconCheck : IconX" :size="14" :stroke-width="2.5" class="rule-icon" />{{ r.label }}
@@ -62,12 +64,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, h, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { IconCheck, IconCopy, IconKey, IconShieldLock, IconWand, IconX } from '@tabler/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { generatePassword, passwordRules, passwordValid, type PasswordRules } from '@/utils/password-policy'
+import { generatePassword, passwordRules, passwordValid, weakPasswordRules } from '@/utils/password-policy'
 import { copyText } from '@/utils/clipboard'
 
 const authStore = useAuthStore()
@@ -95,8 +97,33 @@ async function copyGenerated() {
   else ElMessage.warning('复制失败，请手动选中密码复制')
 }
 
-const rules = computed(() => passwordRules(form.next, form.confirm))
-const ruleList: Array<{ key: keyof PasswordRules; label: string }> = [
+// 简单密码：用户在弹窗里确认过风险后才启用，只要求 8 位以上且不能是初始密码
+const weak = ref(false)
+
+// 风险说明（弹窗渲染在 body 下，scoped 样式不生效，用行内样式）
+const WEAK_RISKS = [
+  '简单密码更容易被猜中，或被程序批量尝试破解。',
+  '这台 NAS 能从外网访问时，别人登录后可以查看、下载甚至删除书库目录里的 PDF、TXT 等文件，以及你的书架和阅读记录。',
+  '和其他网站共用同一个密码时，任何一处泄露都会连累这里。',
+]
+
+function weakPasswordWarning() {
+  return h('ul', { style: 'margin: 0; padding-left: 18px; line-height: 1.7' }, WEAK_RISKS.map(t => h('li', t)))
+}
+
+async function onWeakToggle(checked: boolean | string | number) {
+  if (!checked) { weak.value = false; return }
+  try {
+    await ElMessageBox.confirm(weakPasswordWarning(), '使用简单密码的风险', {
+      type: 'warning',
+      confirmButtonText: '我了解风险，仍要使用',
+      cancelButtonText: '取消',
+    })
+    weak.value = true
+  } catch { /* 取消：保持强密码 */ }
+}
+
+const strongRuleList = [
   { key: 'minLen', label: '至少 8 位' },
   { key: 'hasUpper', label: '至少 1 个大写字母' },
   { key: 'hasLower', label: '至少 1 个小写字母' },
@@ -104,6 +131,15 @@ const ruleList: Array<{ key: keyof PasswordRules; label: string }> = [
   { key: 'hasSpecial', label: '至少 1 个特殊字符（如 !@#$%^&*）' },
   { key: 'matched', label: '两次密码一致' },
 ]
+const weakRuleList = [
+  { key: 'minLen', label: '至少 8 位' },
+  { key: 'notDefault', label: '不能是初始密码 admin123' },
+  { key: 'matched', label: '两次密码一致' },
+]
+const rules = computed<Record<string, boolean>>(() => weak.value
+  ? { ...weakPasswordRules(form.next, form.confirm) }
+  : { ...passwordRules(form.next, form.confirm) })
+const ruleList = computed(() => weak.value ? weakRuleList : strongRuleList)
 const canSubmit = computed(() => !!form.current && passwordValid(rules.value))
 
 async function submit() {
@@ -112,7 +148,7 @@ async function submit() {
   errorMsg.value = ''
   const wasForced = forced.value
   try {
-    await authStore.changePassword(form.current, form.next)
+    await authStore.changePassword(form.current, form.next, weak.value)
     ElMessage.success(wasForced ? '新密码已设置，下次请用新密码登录' : '密码已修改')
     router.replace('/library')
   } catch (err: unknown) {
@@ -239,6 +275,8 @@ async function logout() {
   border-radius: var(--radius-md);
   font-size: 13px;
 }
+
+.weak-toggle { align-self: flex-start; height: auto; }
 
 .rules li { display: flex; align-items: center; gap: 8px; transition: color 0.2s ease; }
 .rules li.pass { color: var(--success); }

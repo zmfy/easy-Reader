@@ -80,8 +80,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /** 修改自己的密码：成功后其他设备下线，本机换用返回的新令牌 */
-  async function changePassword(currentPassword: string, newPassword: string) {
-    const resp = await authApi.changePassword(currentPassword, newPassword)
+  async function changePassword(currentPassword: string, newPassword: string, allowWeak = false) {
+    const resp = await authApi.changePassword(currentPassword, newPassword, allowWeak)
     const data = resp.data.data!
     pendingCurrentPassword.value = null
     user.value = data.user

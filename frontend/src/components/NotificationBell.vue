@@ -35,6 +35,7 @@
             有新版本 v{{ latest.version }}{{ noticeStore.status?.currentVersion ? `（当前 v${noticeStore.status.currentVersion}）` : '（当前版本未知）' }}
             <span v-if="noticeStore.actionRequired" class="nb-tag nb-tag--inline">含需操作项</span>
           </div>
+          <div v-if="noticeStore.status?.channel === 'fnos'" class="nb-task-msg">请在飞牛「应用中心」更新简单书房</div>
           <button class="nb-expand" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
             {{ expanded ? '收起更新内容' : '查看更新内容' }}
             <IconChevronDown class="nb-expand-arrow" :class="{ open: expanded }" :size="14" :stroke-width="2" />

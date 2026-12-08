@@ -231,6 +231,7 @@ EPUB、PDF 下载原文件；TXT 和 UMD 会转成带目录、UTF-8 编码的 EP
 | `TRUST_PROXY` | 否 | — | 经反向代理（Nginx、Caddy、群晖反代等）访问时设置，一层代理填 `1`。不设置时所有访问者都被当作代理的 IP，登录限流会互相影响；直接暴露端口时不要设置 |
 | `CORS_ORIGINS` | 否 | — | 允许跨域访问 API 的网页来源，逗号分隔（如 `https://reader.example.com`）；只有运行在其他网址上的网页客户端需要，原生 App 不需要 |
 | `UPDATE_CHECK` | 否 | 开启 | 设为 `off` 关闭更新检查（不再访问外网）；默认每天检查一次，有新版本或需调整设置时，在侧栏铃铛提醒管理员；可在设置页关闭「系统提醒」 |
+| `INSTALL_CHANNEL` | 否 | 无 | 飞牛应用中心安装包设为 `fnos`：只提醒大版本（修订版不上架飞牛），提示去应用中心更新；自己部署不用设 |
 | `USAGE_STATS` | 否 | 开启 | 设为 `off` 关闭匿名使用统计；也可在设置页「更新说明 → 匿名使用统计」关闭。说明见下方[隐私说明](#隐私说明) |
 | `UPDATE_CHANGELOG_URL` | 否 | 官方仓库（GitHub，失败回退 jsDelivr） | 自定义更新来源：一个可访问的 CHANGELOG.md 地址，用于自建镜像等场景 |
 | `CHANGELOG_PATH` | 否 | `/app/CHANGELOG.md` | 本站 CHANGELOG 文件路径，用于判断当前版本；一般不用改 |
