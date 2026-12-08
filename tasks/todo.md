@@ -757,6 +757,7 @@
 - [ ] 飞牛 compose（deploy/stores/fnos/easy-reader/app/docker/docker-compose.yaml）加环境变量，标明「应用中心安装」（变量名待定，如 `INSTALL_CHANNEL=fnos`）
 - [ ] 更新检查（backend/src/services/update-check.ts + NotificationBell.vue / Settings.vue）：有这个变量时修订版不提醒；大版本提醒文案改成「请在飞牛应用中心更新」，不出现 docker 命令
 - [ ] 测试：有 / 无该变量两种情况的提醒结果（单测）；飞牛测试机装新包实测铃铛
+- [x] 安装向导书库目录加提示「只选专门放书的文件夹」（12-08 已改 wizard/install，随大版本上传生效）
 - [ ] 随下一个飞牛大版本一起上传（manifest / compose 版本号照常改）
 
 # 飞牛用户反馈修正（12-08，分支 fix/fnos-feedback-20261208，目标修订版 1.11.5）
