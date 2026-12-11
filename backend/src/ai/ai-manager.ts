@@ -5,11 +5,13 @@ import { extractJsonObject } from './json-extract';
 import deepseekPlugin from './deepseek';
 import minmaxPlugin from './minmax';
 import ollamaPlugin from './ollama';
+import openaiPlugin from './openai';
 
 export const aiPlugins: AiPlugin[] = [
   deepseekPlugin,
   minmaxPlugin,
   ollamaPlugin,
+  openaiPlugin,
 ];
 
 function getActivePlugin(db: Database.Database): { plugin: AiPlugin; config: Record<string, string> } | null {

@@ -18,6 +18,10 @@ Docker 镜像 `dls7788/easy-reader` 的 tag 与版本号对应（如 `1.0.0`、`
 
 ## [Unreleased]
 
+### 新增
+
+- **AI 插件**：新增「OpenAI 兼容接口」，可接 OpenAI 以及硅基流动、通义千问、OpenRouter 等兼容 OpenAI 格式的服务，自己填接口地址、模型名和 Key。作者未实测，用不了请到 GitHub Issues 反馈
+
 ## [1.11.5] - 2026-12-08
 
 ### 新增
