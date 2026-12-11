@@ -48,6 +48,13 @@ describe('aiPlugins registry', () => {
     expect(aiPlugins.map(p => p.name)).toContain('ollama');
   });
 
+  it('includes the OpenAI-compatible plugin, which requires an apiKey', () => {
+    const openai = aiPlugins.find(p => p.name === 'openai')!;
+    expect(openai).toBeTruthy();
+    expect(isAiConfigured(makeDb({ ai_plugin: 'openai' }))).toBe(false);
+    expect(isAiConfigured(makeDb({ ai_plugin: 'openai', ai_openai_apiKey: 'sk-x' }))).toBe(true);
+  });
+
   it('ollama declares no apiKey field', () => {
     const ollama = aiPlugins.find(p => p.name === 'ollama')!;
     expect(ollama.fields).not.toContain('apiKey');

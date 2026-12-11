@@ -202,6 +202,10 @@
               <span class="ai-tip-desc">模型：<code>MiniMax-M3.1-Flash</code></span>
             </div>
             <div class="ai-tip-item">
+              <span class="ai-tip-name">OpenAI 兼容接口</span>
+              <span class="ai-tip-desc">可接 OpenAI 以及硅基流动、通义千问、OpenRouter 等兼容 OpenAI 格式的服务，填服务商给的接口地址、模型名和 Key。作者没有这些服务的 Key、未实测，用不了请到 GitHub Issues 反馈</span>
+            </div>
+            <div class="ai-tip-item">
               <span class="ai-tip-name">AI 语音</span>
               <span class="ai-tip-desc">听书的 AI 语音目前只支持 MiniMax（选择 MiniMax 后开启「听书功能」），其他插件暂不支持；未开启时阅读器的听书使用浏览器自带语音</span>
             </div>

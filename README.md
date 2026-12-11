@@ -38,7 +38,7 @@ NAS 自托管小说阅读平台，单容器部署。把书库目录挂进来，�
 - **前情提要 / 问书**：只读取你当前阅读位置之前的内容，不会剧透
 - **TXT 目录 AI 整理**：目录识别不准的 TXT，可以请 AI 重新整理成 部 → 卷 → 章；正文不发给 AI、一个字不改，管理员审核后生效，阅读进度和书签自动迁移
 - **AI 填充**：自动识别书名、作者、简介、分类，先预览再决定是否应用；支持整库批量填充与失败重试
-- **3 家服务商**：DeepSeek / MiniMax / Ollama（本地模型）
+- **4 种接入**：DeepSeek / MiniMax / Ollama（本地模型）/ OpenAI 兼容接口（未实测）
 
 ### 书库管理（管理员）
 
@@ -268,8 +268,11 @@ volumes:
 | DeepSeek | 深度求索 | `https://api.deepseek.com/v1` | ✅ |
 | Ollama | 本地模型 | `http://localhost:11434` | ✅ |
 | MiniMax | MiniMax | `https://api.minimax.cn/v1` | ❌ 固定 |
+| OpenAI 兼容接口 | OpenAI、硅基流动、通义千问、OpenRouter 等 | `https://api.openai.com/v1` | ✅ |
 
-DeepSeek 和 Ollama 可以在设置里填自定义 Base URL；MiniMax 的地址写死在代码里，只需填 API Key 和模型。
+DeepSeek、Ollama 和 OpenAI 兼容接口可以在设置里填自定义 Base URL；MiniMax 的地址写死在代码里，只需填 API Key 和模型。
+
+> **OpenAI 兼容接口**：凡是提供 `/chat/completions` 接口的服务都能接，接口地址填到 `/v1` 为止（粘贴完整的 `…/chat/completions` 也能识别），模型名填服务商提供的。作者没有这些服务的 Key，只做了模拟测试，用不了请到 [GitHub Issues](https://github.com/zmfy/easy-Reader/issues) 反馈。
 
 > **Ollama 用户**：容器内访问宿主机上的 Ollama，Base URL 填 `http://host.docker.internal:11434`（`docker-compose.yml` 已配好 `extra_hosts`）。
 >
