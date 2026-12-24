@@ -247,6 +247,19 @@
                     :value="opt.value"
                   />
                 </el-select>
+                <el-autocomplete
+                  v-else-if="currentAiPlugin.suggestions?.[field]"
+                  v-model="aiForm[field]"
+                  :fetch-suggestions="() => currentAiPlugin?.suggestions?.[field] ?? []"
+                  :placeholder="getFieldPlaceholder(field)"
+                  clearable
+                  style="width: 100%"
+                >
+                  <template #default="{ item }">
+                    <span>{{ item.value }}</span>
+                    <span class="ai-model-note">{{ item.label }}</span>
+                  </template>
+                </el-autocomplete>
                 <el-input
                   v-else
                   v-model="aiForm[field]"
@@ -603,7 +616,7 @@ const inviteEmail = ref('')
 const smtpConfigured = ref(false)
 const smtpPassSet = ref(false)
 const users = ref<Array<{ id: string; username: string; role: string; created_at: string; opds_enabled?: boolean; opds_created_at?: string | null }>>([])
-const aiPlugins = ref<Array<{ name: string; label: string; fields: string[]; placeholders?: Record<string, string>; options?: Record<string, Array<{ value: string; label: string }>> }>>([])
+const aiPlugins = ref<Array<{ name: string; label: string; fields: string[]; placeholders?: Record<string, string>; options?: Record<string, Array<{ value: string; label: string }>>; suggestions?: Record<string, Array<{ value: string; label: string }>> }>>([])
 const readerPlugins = ref<Array<{ format: string; label: string; description: string; usePlugin?: boolean }>>([])
 const selectedAiPlugin = ref('')
 const aiSummaryLength = ref<number>(100)
@@ -810,6 +823,7 @@ const fieldLabels: Record<string, string> = {
 }
 
 const fieldHints: Record<string, string> = {
+  model: '点输入框可以选择，也可以直接填写其他模型名；留空使用默认模型',
   reasoningEffort: '对 MiniMax-M3.1-Flash 和 MiniMax-M4 生效；越低越快、消耗越少，书名与内容明确时 low 已足够',
   webSearch: '开启后，单本操作（TXT 整理定卷）会联网搜索补充资料，搜到的内容经程序核对原文后才采用。每次联网调用约消耗上百万输入 token、耗时数分钟；批量操作不联网。读者发起的整理也会联网，消耗同一个 AI 额度。',
   thinking: '开启后模型先推理再作答，结果可能更准确，但更慢、费用更高；书名与内容明确时无需开启。所选模型不支持思考时开启会报错',
@@ -1121,6 +1135,12 @@ onMounted(async () => {
 }
 
 /* ── AI ── */
+.ai-model-note {
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
 .ai-tips {
   display: flex;
   flex-direction: column;

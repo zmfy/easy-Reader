@@ -15,6 +15,7 @@ declare module 'vue' {
     CostWarningDialog: typeof import('./components/CostWarningDialog.vue')['default']
     DuplicateGroupCard: typeof import('./components/DuplicateGroupCard.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
+    ElAutocomplete: typeof import('element-plus/es')['ElAutocomplete']
     ElBadge: typeof import('element-plus/es')['ElBadge']
     ElButton: typeof import('element-plus/es')['ElButton']
     ElCard: typeof import('element-plus/es')['ElCard']

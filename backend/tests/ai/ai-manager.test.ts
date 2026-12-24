@@ -61,6 +61,16 @@ describe('aiPlugins registry', () => {
     expect(ollama.fields).toEqual(expect.arrayContaining(['baseUrl', 'model']));
   });
 
+  it('每个插件都列出可选的模型，不重复，也不含已停用的', () => {
+    for (const p of aiPlugins) {
+      const models = p.suggestions!.model.map(s => s.value);
+      expect(models.length).toBeGreaterThan(0);
+      expect(new Set(models).size).toBe(models.length);
+      // 自己推荐的模型不能触发自己的下线提醒
+      for (const model of models) expect(p.configWarning?.({ apiKey: 'k', model }) ?? null).toBeNull();
+    }
+  });
+
   it('every plugin exposes placeholders for its non-apiKey fields', () => {
     for (const p of aiPlugins) {
       for (const f of p.fields.filter(f => f !== 'apiKey')) {

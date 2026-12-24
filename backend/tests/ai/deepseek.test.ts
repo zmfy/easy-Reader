@@ -56,3 +56,17 @@ describe('deepseek plugin', () => {
     expect(deepseekPlugin.options?.thinking.map(o => o.value)).toEqual(['', 'low', 'high', 'max']);
   });
 });
+
+describe('deepseek configWarning', () => {
+  it.each([['deepseek-chat'], [' DeepSeek-Reasoner ']])('仍填着已停用的 %p 时提醒', (model) => {
+    const w = deepseekPlugin.configWarning!({ apiKey: 'k', model });
+    expect(w).toContain('已停用');
+    expect(w).toContain('deepseek-flash');
+  });
+
+  it('现行模型、没填模型、第三方地址都不提醒', () => {
+    expect(deepseekPlugin.configWarning!({ model: 'deepseek-v4-pro' })).toBeNull();
+    expect(deepseekPlugin.configWarning!({})).toBeNull();
+    expect(deepseekPlugin.configWarning!({ model: 'deepseek-chat', baseUrl: 'https://example.com/v1' })).toBeNull();
+  });
+});
