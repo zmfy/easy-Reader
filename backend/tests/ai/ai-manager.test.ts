@@ -38,7 +38,7 @@ describe('getAiConfigWarning', () => {
   });
 
   it('null for minmax with a current model, or when the stale value belongs to an inactive plugin', () => {
-    expect(getAiConfigWarning(makeDb({ ai_plugin: 'minmax', ai_minmax_model: 'MiniMax-M3' }))).toBeNull();
+    expect(getAiConfigWarning(makeDb({ ai_plugin: 'minmax', ai_minmax_model: 'MiniMax-M3.1-Flash' }))).toBeNull();
     expect(getAiConfigWarning(makeDb({ ai_plugin: 'deepseek', ai_minmax_model: 'MiniMax-M2' }))).toBeNull();
   });
 });

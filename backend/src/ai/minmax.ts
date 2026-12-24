@@ -3,7 +3,7 @@ import { buildFillPrompt } from './fill-prompt';
 import { parseFillResponse } from './json-extract';
 
 // MiniMax - OpenAI 兼容接口（https://platform.minimax.cn/docs/api-reference/text-openai-api）
-// 当前可用模型：MiniMax-M3.1-Flash、MiniMax-M3（MiniMax-M2 系列已下线，返回 2069）
+// 当前可用模型：MiniMax-M3.1-Flash、MiniMax-M4（MiniMax-M2 系列已下线，返回 2069；MiniMax-M3 将从订阅中下线）
 // temperature 已不可调（固定为 1，传入会被忽略），因此不再传递
 const CHAT_URL = 'https://api.minimax.cn/v1/chat/completions';
 // 联网搜索只在 Anthropic 兼容接口上提供（服务端工具 web_search，Beta）：
@@ -15,7 +15,7 @@ const SEARCH_NUDGE = '不要再搜索了，直接根据已经查到的结果只�
 const SEARCH_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_MODEL = 'MiniMax-M3.1-Flash';
 
-// 推理强度（reasoning_effort）：仅 MiniMax-M3.1-Flash 生效，其他模型会忽略；不设置时官方默认 max
+// 推理强度（reasoning_effort）：MiniMax-M3.1-Flash、MiniMax-M4 生效，MiniMax-M3 会忽略；不设置时官方默认 max
 function requestBody(prompt: string, config: Record<string, string>): string {
   const body: Record<string, unknown> = {
     model: config.model || DEFAULT_MODEL,
@@ -51,7 +51,7 @@ const minmaxPlugin: AiPlugin = {
   // 听书（ttsEnabled / ttsModel / ttsVoice）：语音合成见 services/tts.ts，与当前选中的 AI 插件无关
   fields: ['apiKey', 'model', 'reasoningEffort', 'webSearch', 'ttsEnabled', 'ttsModel', 'ttsVoice'],
   placeholders: {
-    model: 'MiniMax-M3.1-Flash / MiniMax-M3',
+    model: 'MiniMax-M3.1-Flash / MiniMax-M4',
     reasoningEffort: '默认（max）',
     webSearch: '关闭',
     ttsEnabled: '关闭',
@@ -95,10 +95,15 @@ const minmaxPlugin: AiPlugin = {
     ],
   },
 
-  // MiniMax-M2 系列已下线：仍保存着旧模型名时提醒用户重新设置
+  // MiniMax-M2 系列已下线、MiniMax-M3 将从订阅中下线：仍保存着旧模型名时提醒用户重新设置
   configWarning(config: Record<string, string>): string | null {
-    if ((config.model || '').trim().toLowerCase().startsWith('minimax-m2')) {
+    const model = (config.model || '').trim().toLowerCase();
+    if (model.startsWith('minimax-m2')) {
       return `MiniMax-M2 系列模型已下线，请在「设置 → AI 插件」中重新选择模型（清空模型即使用默认的 ${DEFAULT_MODEL}）`;
+    }
+    // 必须完全相同：默认的 MiniMax-M3.1-Flash 也以 minimax-m3 开头
+    if (model === 'minimax-m3') {
+      return `MiniMax-M3 将于 2027 年 1 月 27 日从 MiniMax 订阅中下线，使用订阅 Key 的请在「设置 → AI 插件」中重新选择模型（清空模型即使用默认的 ${DEFAULT_MODEL}）`;
     }
     return null;
   },

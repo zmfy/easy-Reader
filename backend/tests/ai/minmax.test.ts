@@ -71,7 +71,17 @@ describe('minmax plugin', () => {
       expect(w).toContain('MiniMax-M3.1-Flash');
     });
 
-    it.each([['MiniMax-M3'], ['MiniMax-M3.1-Flash'], ['']])('no warning for %p', (model) => {
+    it.each([['MiniMax-M3'], [' minimax-m3 ']])('warns that %p is leaving the subscription', (model) => {
+      const w = minmaxPlugin.configWarning!({ apiKey: 'k', model });
+      expect(w).toContain('2027 年 1 月 27 日');
+      expect(w).toContain('MiniMax-M3.1-Flash');
+    });
+
+    it('does not suggest MiniMax-M3 as a model to fill in', () => {
+      expect(minmaxPlugin.placeholders!.model).toBe('MiniMax-M3.1-Flash / MiniMax-M4');
+    });
+
+    it.each([['MiniMax-M4'], ['MiniMax-M3.1-Flash'], ['']])('no warning for %p', (model) => {
       expect(minmaxPlugin.configWarning!({ apiKey: 'k', model })).toBeNull();
     });
 

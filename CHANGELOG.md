@@ -18,6 +18,10 @@ Docker 镜像 `dls7788/easy-reader` 的 tag 与版本号对应（如 `1.0.0`、`
 
 ## [Unreleased]
 
+### 修复
+
+- **设置**：MiniMax 模型的填写提示去掉即将从订阅中下线的 MiniMax-M3（2027 年 1 月 27 日），改为 MiniMax-M3.1-Flash / MiniMax-M4；仍填着 MiniMax-M3 时，AI 设置区域会提示重新选择模型
+
 ## [1.11.6] - 2026-12-11
 
 ### 新增
