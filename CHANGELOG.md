@@ -18,17 +18,26 @@ Docker 镜像 `dls7788/easy-reader` 的 tag 与版本号对应（如 `1.0.0`、`
 
 ## [Unreleased]
 
+已保存的 API Key 升级后照常使用，不用更换。少数情况需要重新选择模型，见「升级说明」。
+
+### 升级说明
+
+- 【需操作】**MiniMax-M4-Highspeed 的 Key**：这个新增的可选模型**只能用按量付费的 Key，订阅 Key（一般以 sk-cp- 开头）不能使用**，选用前请先确认 Key 的类型，并点「测试连接」。订阅 Key 请选 MiniMax-M3.1-Flash（默认）或 MiniMax-M4；不选用 Highspeed 的不用处理
+- 【需操作】**MiniMax-M3**：模型填的是 MiniMax-M3、使用订阅 Key 的，请在 **2027 年 1 月 27 日**前重新选择模型，或清空模型改用默认的 MiniMax-M3.1-Flash（届时 M3 从订阅中下线）
+- 【需操作】**OpenAI 官方**：模型填的是 gpt-4o、gpt-4.1 或它们的 mini 版的，请在 **2027 年 1 月 14 日**前重新选择模型，或清空模型改用默认的 gpt-6-luna（届时 OpenAI 停用这些模型）。没填模型的升级后自动改用 gpt-6-luna，不用处理
+- 【需操作】**其他 OpenAI 兼容服务**：接的是硅基流动、通义千问、OpenRouter 等服务、又没有填写模型的，请**填上该服务商的模型名**（默认模型已由 gpt-4o-mini 改为 gpt-6-luna，其他服务商不一定提供）
+- 【需操作】**DeepSeek 官方**：模型填的是 deepseek-chat 或 deepseek-reasoner 的，请重新选择模型，或清空模型改用默认的 deepseek-flash（官方已停用这两个模型名）
+- **不用处理的情况**：MiniMax、DeepSeek 没填模型的，以及使用 Ollama 的，默认模型都没有变化
+
 ### 新增
 
-- **AI 插件**：「模型」可以直接从下拉建议里选（MiniMax 新增 MiniMax-M4），也可以照旧填写其他模型名
+- **AI 插件**：「模型」可以直接从下拉建议里选（MiniMax 新增 MiniMax-M4、MiniMax-M4-Highspeed），也可以照旧填写其他模型名
 - **AI 插件**：新增「测试连接」按钮，保存前就能确认 Key、模型和接口地址是否可用（会发送一次很小的请求）
-- **AI 插件**：选择 MiniMax-M4-Highspeed 时提示它只对按量付费开放、订阅 Key 不可用；Key 不能使用所选模型时，报错改为中文说明
+- **AI 插件**：选择 MiniMax-M4-Highspeed 时提示检查 Key 的类型；Key 不能使用所选模型时，报错改为中文说明
 
 ### 修复
 
-- **AI 插件**：OpenAI 兼容接口的默认模型由 gpt-4o-mini 改为 gpt-6-luna（OpenAI 将于 2027 年 1 月 14 日停用 gpt-4o、gpt-4.1 及其 mini 版）；仍在使用这些模型，或 DeepSeek 已停用的 deepseek-chat、deepseek-reasoner 时，会提示重新选择模型
-- 【需操作】**AI 插件**：OpenAI 兼容接口接的是其他服务商、又没有填写模型名的，请填上该服务商的模型名（默认模型已改为 gpt-6-luna）
-- **设置**：MiniMax 模型的填写提示去掉即将从订阅中下线的 MiniMax-M3（2027 年 1 月 27 日），改为 MiniMax-M3.1-Flash / MiniMax-M4；仍填着 MiniMax-M3 时，AI 设置区域会提示重新选择模型
+- **AI 插件**：OpenAI 兼容接口的默认模型由即将停用的 gpt-4o-mini 改为 gpt-6-luna；仍填着即将停用或已停用的模型时，AI 设置区域会提示重新选择
 - **AI**：MiniMax 余额不足、用量超限时，整理目录、查证等操作会显示具体原因，不再当成「AI 没有返回内容」
 
 ## [1.11.6] - 2026-12-11
