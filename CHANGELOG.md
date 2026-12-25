@@ -21,12 +21,15 @@ Docker 镜像 `dls7788/easy-reader` 的 tag 与版本号对应（如 `1.0.0`、`
 ### 新增
 
 - **AI 插件**：「模型」可以直接从下拉建议里选（MiniMax 新增 MiniMax-M4），也可以照旧填写其他模型名
+- **AI 插件**：新增「测试连接」按钮，保存前就能确认 Key、模型和接口地址是否可用（会发送一次很小的请求）
+- **AI 插件**：选择 MiniMax-M4-Highspeed 时提示它只对按量付费开放、订阅 Key 不可用；Key 不能使用所选模型时，报错改为中文说明
 
 ### 修复
 
 - **AI 插件**：OpenAI 兼容接口的默认模型由 gpt-4o-mini 改为 gpt-6-luna（OpenAI 将于 2027 年 1 月 14 日停用 gpt-4o、gpt-4.1 及其 mini 版）；仍在使用这些模型，或 DeepSeek 已停用的 deepseek-chat、deepseek-reasoner 时，会提示重新选择模型
 - 【需操作】**AI 插件**：OpenAI 兼容接口接的是其他服务商、又没有填写模型名的，请填上该服务商的模型名（默认模型已改为 gpt-6-luna）
 - **设置**：MiniMax 模型的填写提示去掉即将从订阅中下线的 MiniMax-M3（2027 年 1 月 27 日），改为 MiniMax-M3.1-Flash / MiniMax-M4；仍填着 MiniMax-M3 时，AI 设置区域会提示重新选择模型
+- **AI**：MiniMax 余额不足、用量超限时，整理目录、查证等操作会显示具体原因，不再当成「AI 没有返回内容」
 
 ## [1.11.6] - 2026-12-11
 

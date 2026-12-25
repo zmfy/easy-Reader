@@ -117,8 +117,8 @@ export interface AiPlugin {
   placeholders?: Record<string, string>;
   /** 取值固定的字段：设置页显示为下拉框（value 为空表示不设置、使用接口默认值） */
   options?: Record<string, Array<{ value: string; label: string }>>;
-  /** 可以自己填、也提供现成选项的字段（如模型）：设置页显示为带下拉建议的输入框 */
-  suggestions?: Record<string, Array<{ value: string; label: string }>>;
+  /** 可以自己填、也提供现成选项的字段（如模型）：设置页显示为带下拉建议的输入框；填了某一项时在下方显示它的 notice */
+  suggestions?: Record<string, Array<{ value: string; label: string; notice?: string }>>;
   fillBookInfo(rawText: string, config: Record<string, string>, hint?: { title?: string; author?: string }): Promise<Partial<Book>>;
   classifyBook(bookInfo: Partial<Book>, config: Record<string, string>): Promise<string>;
   /**

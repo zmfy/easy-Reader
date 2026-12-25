@@ -24,7 +24,11 @@ export const settingsApi = {
     http.put<ApiResponse<null>>('/settings', settings),
 
   getAiPlugins: () =>
-    http.get<ApiResponse<Array<{ name: string; label: string; fields: string[]; placeholders?: Record<string, string>; options?: Record<string, Array<{ value: string; label: string }>> }>>>('/settings/ai-plugins'),
+    http.get<ApiResponse<Array<{ name: string; label: string; fields: string[]; placeholders?: Record<string, string>; options?: Record<string, Array<{ value: string; label: string }>>; suggestions?: Record<string, Array<{ value: string; label: string; notice?: string }>> }>>>('/settings/ai-plugins'),
+
+  // 用表单里的配置（不保存）测试 AI 是否可用；服务端最多等 60 秒
+  testAi: (plugin: string, config: Record<string, string>) =>
+    http.post<ApiResponse<{ ok: boolean; duration_ms: number; error: string | null }>>('/settings/ai-test', { plugin, config }, { timeout: 70000 }),
 
   getAiStatus: () =>
     http.get<ApiResponse<{ configured: boolean; active_plugin: string | null; tts_enabled?: boolean; config_warning?: string | null }>>('/settings/ai-status'),

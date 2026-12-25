@@ -33,6 +33,10 @@ async function apiError(resp: { status: number; text(): Promise<string> }, confi
   if (code === 2069 || /"status_code"\s*:\s*"?2069"?/.test(errText)) {
     return new Error(`MiniMax 模型「${config.model || DEFAULT_MODEL}」已下线或不可用，请到「设置 → AI 插件」重新选择模型`);
   }
+  // 模型名写错，或 Key 无权使用（订阅 Key 调用 MiniMax-M4-Highspeed），接口都报 unknown model (2013)
+  if (/unknown model/i.test(errText)) {
+    return new Error(`当前 Key 不能使用 MiniMax 模型「${config.model || DEFAULT_MODEL}」：模型名有误，或该模型不对订阅 Key 开放（如 MiniMax-M4-Highspeed 仅限按量付费），请到「设置 → AI 插件」重新选择模型`);
+  }
   return new Error(`MiniMax API error: ${resp.status} - ${errText}`);
 }
 
@@ -62,7 +66,11 @@ const minmaxPlugin: AiPlugin = {
     model: [
       { value: 'MiniMax-M3.1-Flash', label: '默认，又快又便宜' },
       { value: 'MiniMax-M4', label: '更强，单价约为默认的 5 倍' },
-      { value: 'MiniMax-M4-Highspeed', label: 'M4 高速版，更贵，仅按量付费可用' },
+      {
+        value: 'MiniMax-M4-Highspeed',
+        label: 'M4 高速版，更贵，订阅 Key 不可用',
+        notice: 'MiniMax-M4-Highspeed 只对按量付费开放，订阅 Key（一般以 sk-cp- 开头）不能使用。请确认填写的是按量付费的 Key，可以先点页面底部的「测试连接」',
+      },
     ],
   },
   options: {
@@ -170,6 +178,7 @@ const minmaxPlugin: AiPlugin = {
     });
     if (!resp.ok) throw await apiError(resp, config);
     const data = await resp.json() as Record<string, unknown>;
+    throwOnBaseRespError(data);
     const choices = data.choices as Array<{ message: { content: string } }> | null | undefined;
     return choices?.[0]?.message?.content || '';
   },

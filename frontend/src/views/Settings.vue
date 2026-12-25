@@ -268,6 +268,10 @@
                   :show-password="field === 'apiKey'"
                 />
                 <div v-if="fieldHints[field]" class="form-hint">{{ fieldHints[field] }}</div>
+                <div v-if="fieldNotice(field)" class="note note--warning ai-warning ai-field-notice">
+                  <IconAlertTriangle class="ai-warning-icon" :size="16" :stroke-width="1.75" />
+                  <span>{{ fieldNotice(field) }}</span>
+                </div>
               </div>
             </template>
           </div>
@@ -308,7 +312,11 @@
               <div class="form-hint">TXT 目录识别不准时，读者可在阅读页目录底部请 AI 重新整理（每人每天最多 3 次），管理员审核后生效；关闭后只有管理员能发起</div>
             </div>
           </div>
+          <div v-if="aiTestResult" class="ai-test-result" :class="{ 'is-error': !aiTestResult.ok }" role="status">
+            {{ aiTestResult.text }}
+          </div>
           <div class="section-actions">
+            <el-button :loading="testingAi" :disabled="!currentAiPlugin" @click="testAi">测试连接</el-button>
             <el-button type="primary" :loading="saving" @click="saveSettings('ai')">保存 AI 设置</el-button>
           </div>
         </section>
@@ -558,7 +566,7 @@ import CategoryTreeCard from '@/components/CategoryTreeCard.vue'
 import GuideLink from '@/components/GuideLink.vue'
 import { settingsApi } from '@/api/settings'
 import { boldSegments } from '@/utils/inline-bold'
-import { buildAiSettingsPayload, parseLookupEnabled } from '@/utils/ai-settings'
+import { buildAiSettingsPayload, parseLookupEnabled, suggestionNotice } from '@/utils/ai-settings'
 import { applySiteTheme, DEFAULT_THEME } from '@/utils/theme'
 import { useAuthStore } from '@/stores/auth'
 import { useSystemNoticeStore } from '@/stores/system-notice'
@@ -616,7 +624,7 @@ const inviteEmail = ref('')
 const smtpConfigured = ref(false)
 const smtpPassSet = ref(false)
 const users = ref<Array<{ id: string; username: string; role: string; created_at: string; opds_enabled?: boolean; opds_created_at?: string | null }>>([])
-const aiPlugins = ref<Array<{ name: string; label: string; fields: string[]; placeholders?: Record<string, string>; options?: Record<string, Array<{ value: string; label: string }>>; suggestions?: Record<string, Array<{ value: string; label: string }>> }>>([])
+const aiPlugins = ref<Array<{ name: string; label: string; fields: string[]; placeholders?: Record<string, string>; options?: Record<string, Array<{ value: string; label: string }>>; suggestions?: Record<string, Array<{ value: string; label: string; notice?: string }>> }>>([])
 const readerPlugins = ref<Array<{ format: string; label: string; description: string; usePlugin?: boolean }>>([])
 const selectedAiPlugin = ref('')
 const aiSummaryLength = ref<number>(100)
@@ -842,6 +850,41 @@ function getFieldPlaceholder(field: string): string {
 const currentAiPlugin = computed(() =>
   aiPlugins.value.find(p => p.name === selectedAiPlugin.value)
 )
+
+function fieldNotice(field: string): string {
+  return suggestionNotice(currentAiPlugin.value?.suggestions?.[field], aiForm[field])
+}
+
+// ── 测试 AI 连接：用当前填写的内容（不保存） ──
+const testingAi = ref(false)
+const aiTestResult = ref<{ ok: boolean; text: string } | null>(null)
+let aiTestSeq = 0
+
+// 改了插件或配置，之前（含还没返回）的测试结果就不再适用
+watch([selectedAiPlugin, aiForm], () => {
+  aiTestSeq++
+  aiTestResult.value = null
+  testingAi.value = false
+})
+
+async function testAi() {
+  const seq = ++aiTestSeq
+  testingAi.value = true
+  aiTestResult.value = null
+  let result: { ok: boolean; text: string }
+  try {
+    const { data } = (await settingsApi.testAi(selectedAiPlugin.value, { ...aiForm })).data
+    result = data?.ok
+      ? { ok: true, text: `测试通过，用时 ${(data.duration_ms / 1000).toFixed(1)} 秒。确认后请点「保存 AI 设置」` }
+      : { ok: false, text: `测试失败：${data?.error || '未知错误'}` }
+  } catch (err) {
+    const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message
+    result = { ok: false, text: `测试失败：${message || '请求没有完成，请稍后重试'}` }
+  }
+  if (seq !== aiTestSeq) return
+  aiTestResult.value = result
+  testingAi.value = false
+}
 
 const aiApiKeySet = computed(() => {
   if (!selectedAiPlugin.value) return false
@@ -1135,6 +1178,22 @@ onMounted(async () => {
 }
 
 /* ── AI ── */
+.ai-warning.ai-field-notice {
+  margin: 4px 0 0;
+}
+
+.ai-test-result {
+  margin-top: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-color-success);
+  overflow-wrap: anywhere;
+}
+
+.ai-test-result.is-error {
+  color: var(--el-color-danger);
+}
+
 .ai-model-note {
   margin-left: 12px;
   font-size: 12px;
