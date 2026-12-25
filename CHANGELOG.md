@@ -23,10 +23,10 @@ Docker 镜像 `dls7788/easy-reader` 的 tag 与版本号对应（如 `1.0.0`、`
 ### 升级说明
 
 - 【需操作】**MiniMax-M4-Highspeed 的 Key**：这个新增的可选模型**只能用按量付费的 Key，订阅 Key（一般以 sk-cp- 开头）不能使用**，选用前请先确认 Key 的类型，并点「测试连接」。订阅 Key 请选 MiniMax-M3.1-Flash（默认）或 MiniMax-M4；不选用 Highspeed 的不用处理
-- 【需操作】**MiniMax-M3**：模型填的是 MiniMax-M3、使用订阅 Key 的，请在 **2027 年 1 月 27 日**前重新选择模型，或清空模型改用默认的 MiniMax-M3.1-Flash（届时 M3 从订阅中下线）
-- 【需操作】**OpenAI 官方**：模型填的是 gpt-4o、gpt-4.1 或它们的 mini 版的，请在 **2027 年 1 月 14 日**前重新选择模型，或清空模型改用默认的 gpt-6-luna（届时 OpenAI 停用这些模型）。没填模型的升级后自动改用 gpt-6-luna，不用处理
+- 【需操作】**MiniMax-M3**：模型填的是 MiniMax-M3、使用订阅 Key 的，请在 **2027 年 1 月 27 日**前重新选择模型，或清空模型改用默认的 MiniMax-M3.1-Flash（届时 M3 从订阅中下线）。**不更换的话，到期后 AI 功能会报错**，看书不受影响
+- 【需操作】**OpenAI 官方**：模型填的是 gpt-4o、gpt-4.1 或它们的 mini 版的，请在 **2027 年 1 月 14 日**前重新选择模型，或清空模型改用默认的 gpt-6-luna（届时 OpenAI 停用这些模型）。**不更换的话，到期后 AI 功能会报错**，看书不受影响。没填模型的升级后自动改用 gpt-6-luna，不用处理
 - 【需操作】**其他 OpenAI 兼容服务**：接的是硅基流动、通义千问、OpenRouter 等服务、又没有填写模型的，请**填上该服务商的模型名**（默认模型已由 gpt-4o-mini 改为 gpt-6-luna，其他服务商不一定提供）
-- 【需操作】**DeepSeek 官方**：模型填的是 deepseek-chat 或 deepseek-reasoner 的，请重新选择模型，或清空模型改用默认的 deepseek-flash（官方已停用这两个模型名）
+- 【需操作】**DeepSeek 官方**：模型填的是 deepseek-chat 或 deepseek-reasoner 的，请重新选择模型，或清空模型改用默认的 deepseek-flash（官方已停用这两个模型名）。**不更换的话，AI 功能现在就会报错**，看书不受影响
 - **不用处理的情况**：MiniMax、DeepSeek 没填模型的，以及使用 Ollama 的，默认模型都没有变化
 
 ### 新增
