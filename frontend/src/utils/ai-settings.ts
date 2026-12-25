@@ -23,6 +23,15 @@ export function buildAiSettingsPayload(
   return payload
 }
 
+// 当前填的值对应的注意事项（如某模型不支持订阅 Key），没有则为空串；模型名不分大小写
+export function suggestionNotice(
+  items: Array<{ value: string; notice?: string }> | undefined,
+  value: string | undefined,
+): string {
+  const v = (value ?? '').trim().toLowerCase()
+  return items?.find(i => i.value.toLowerCase() === v)?.notice ?? ''
+}
+
 // 读取「AI 查证」开关：缺省或任何非 '0' 的值都视为开（与后端 isLookupEnabled 一致）
 export function parseLookupEnabled(value: string | undefined): boolean {
   return value !== '0'

@@ -56,8 +56,17 @@ const ollamaPlugin: AiPlugin = {
   fields: ['baseUrl', 'model', 'thinking'],
   placeholders: {
     baseUrl: 'http://localhost:11434（Docker 部署填 host.docker.internal）',
-    model: 'qwen3 / gemma3 / llama3',
+    model: 'llama3（默认；中文建议用 qwen3.5）',
     thinking: '关闭（默认）',
+  },
+  // 模型由用户自己下载；默认值不改，避免没填模型的用户升级后找不到模型
+  suggestions: {
+    model: [
+      { value: 'qwen3.5:9b', label: '约 7 GB' },
+      { value: 'qwen3.5:4b', label: '约 4 GB，配置较低的电脑' },
+      { value: 'gemma4:12b', label: '约 8 GB' },
+      { value: 'qwen3:8b', label: '约 5 GB' },
+    ],
   },
   options: {
     thinking: [

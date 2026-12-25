@@ -104,6 +104,25 @@ function readCategoryPaths(db: Database.Database): string {
   return categoryPaths(getCategoryTree(db)).join(',');
 }
 
+const TEST_TIMEOUT_MS = 60 * 1000;
+
+/**
+ * 用给定配置（可以是还没保存的）发一次最小的请求，确认 Key、模型、接口地址可用；失败时抛错。
+ * 没有设置推理强度时用 low，测试不需要深度推理。
+ */
+export async function testAiPlugin(plugin: AiPlugin, config: Record<string, string>, timeoutMs = TEST_TIMEOUT_MS): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${timeoutMs / 1000} 秒内没有收到回复，请检查网络和接口地址`)), timeoutMs);
+  });
+  try {
+    const reply = await Promise.race([plugin.chat('这是连接测试，请只回复：好', { reasoningEffort: 'low', ...config }), timeout]);
+    if (!reply.trim()) throw new Error('接口有响应，但没有返回内容');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const aiManager = {
   async fillBookInfo(rawText: string, db: Database.Database, hint?: { title?: string; author?: string }): Promise<Partial<Book>> {
     const active = getActivePlugin(db);

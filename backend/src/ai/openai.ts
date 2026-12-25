@@ -6,7 +6,9 @@ import { parseFillResponse } from './json-extract';
 // 提供 /chat/completions 接口的服务都可以接。作者手上没有这些服务的 Key，只做了模拟测试，
 // 设置页标注「未实测」，遇到问题按用户反馈调整。
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
-const DEFAULT_MODEL = 'gpt-4o-mini';
+const DEFAULT_MODEL = 'gpt-6-luna';
+// OpenAI 将于 2027-01-14 停用：https://developers.openai.com/api/docs/deprecations
+const RETIRING_RE = /^gpt-(4o|4\.1)(-mini)?(-\d{4}-\d{2}-\d{2})?$/i;
 
 /** 去掉首尾空白和末尾斜杠；用户把完整的 …/chat/completions 地址粘进来也能用。 */
 function resolve(config: Record<string, string>): { baseUrl: string; model: string } {
@@ -78,7 +80,22 @@ const openaiPlugin: AiPlugin = {
   fields: ['apiKey', 'baseUrl', 'model'],
   placeholders: {
     baseUrl: 'https://api.openai.com/v1（其他服务填它的 OpenAI 兼容地址）',
-    model: 'gpt-4o-mini（填服务商提供的模型名）',
+    model: 'gpt-6-luna（填服务商提供的模型名）',
+  },
+  suggestions: {
+    model: [
+      { value: 'gpt-6-luna', label: 'OpenAI 官方，默认，便宜' },
+      { value: 'gpt-6.1-terra', label: 'OpenAI 官方，更强，单价约为默认的 10 倍' },
+    ],
+  },
+
+  // 只看官方地址：其他服务商的同名模型由它们自己决定何时停用
+  configWarning(config: Record<string, string>): string | null {
+    const { baseUrl, model } = resolve(config);
+    if (/^https?:\/\/api\.openai\.com(\/|$)/i.test(baseUrl) && RETIRING_RE.test(model)) {
+      return `OpenAI 将于 2027 年 1 月 14 日停用模型「${model}」，请在「设置 → AI 插件」中重新选择模型（清空模型即使用默认的 ${DEFAULT_MODEL}）`;
+    }
+    return null;
   },
 
   async fillBookInfo(rawText: string, config: Record<string, string>, hint?: { title?: string; author?: string }): Promise<Partial<Book>> {

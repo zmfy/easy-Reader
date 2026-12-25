@@ -33,6 +33,12 @@ const deepseekPlugin: AiPlugin = {
     baseUrl: 'https://api.deepseek.com/v1',
     thinking: '关闭（默认）',
   },
+  suggestions: {
+    model: [
+      { value: 'deepseek-flash', label: '默认，又快又便宜' },
+      { value: 'deepseek-v4-pro', label: '更强，单价约为默认的 3～5 倍' },
+    ],
+  },
   options: {
     thinking: [
       { value: '', label: '关闭（默认，速度快、费用低）' },
@@ -40,6 +46,16 @@ const deepseekPlugin: AiPlugin = {
       { value: 'high', label: '开启 · high' },
       { value: 'max', label: '开启 · max（最慢、最仔细）' },
     ],
+  },
+
+  // 只看官方地址：第三方服务可能仍以旧名称提供
+  configWarning(config: Record<string, string>): string | null {
+    const official = !config.baseUrl || /^https?:\/\/api\.deepseek\.com(\/|$)/i.test(config.baseUrl.trim());
+    const model = (config.model || '').trim();
+    if (official && /^deepseek-(chat|reasoner)$/i.test(model)) {
+      return `DeepSeek 官方已停用模型名「${model}」，请在「设置 → AI 插件」中重新选择模型（清空模型即使用默认的 ${DEFAULT_MODEL}）`;
+    }
+    return null;
   },
 
   async fillBookInfo(rawText: string, config: Record<string, string>, hint?: { title?: string; author?: string }): Promise<Partial<Book>> {

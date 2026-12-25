@@ -35,11 +35,11 @@ describe('openai compatible plugin', () => {
     expect(calls[0].body).toMatchObject({ model: 'Qwen/Qwen3-8B', messages: [{ role: 'user', content: 'hi' }], temperature: 0.1 });
   });
 
-  it('defaults to the official OpenAI endpoint and gpt-4o-mini', async () => {
+  it('defaults to the official OpenAI endpoint and gpt-6-luna', async () => {
     const calls = mockFetch(okContent('好'));
     await openaiPlugin.chat('hi', { apiKey: 'k' });
     expect(calls[0].url).toBe('https://api.openai.com/v1/chat/completions');
-    expect(calls[0].body.model).toBe('gpt-4o-mini');
+    expect(calls[0].body.model).toBe('gpt-6-luna');
   });
 
   it('tolerates a trailing slash or a pasted full /chat/completions url', async () => {
@@ -83,6 +83,19 @@ describe('openai compatible plugin', () => {
     const calls = mockFetch({ ok: false, status: 400, body: { error: { message: 'model not found' } } });
     await expect(openaiPlugin.chat('hi', { apiKey: 'k' })).rejects.toThrow('model not found');
     expect(calls).toHaveLength(1);
+  });
+
+  it.each([['gpt-4o-mini'], [' GPT-4o '], ['gpt-4.1-mini-2025-04-14']])('官方地址上仍填着即将停用的 %p 时提醒', (model) => {
+    const w = openaiPlugin.configWarning!({ apiKey: 'k', model });
+    expect(w).toContain('2027 年 1 月 14 日');
+    expect(w).toContain('gpt-6-luna');
+    expect(openaiPlugin.configWarning!({ apiKey: 'k', model, baseUrl: 'https://api.openai.com/v1/' })).toBe(w);
+  });
+
+  it('其他服务商的同名模型、现行模型、没填模型都不提醒', () => {
+    expect(openaiPlugin.configWarning!({ model: 'gpt-4o-mini', baseUrl: 'https://openrouter.ai/api/v1' })).toBeNull();
+    expect(openaiPlugin.configWarning!({ model: 'gpt-6-luna' })).toBeNull();
+    expect(openaiPlugin.configWarning!({})).toBeNull();
   });
 
   it('declares apiKey / baseUrl / model with placeholders', () => {

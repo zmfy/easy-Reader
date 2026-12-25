@@ -3,7 +3,7 @@ import { buildFillPrompt } from './fill-prompt';
 import { parseFillResponse } from './json-extract';
 
 // MiniMax - OpenAI 兼容接口（https://platform.minimax.cn/docs/api-reference/text-openai-api）
-// 当前可用模型：MiniMax-M3.1-Flash、MiniMax-M3（MiniMax-M2 系列已下线，返回 2069）
+// 当前可用模型：MiniMax-M3.1-Flash、MiniMax-M4（MiniMax-M2 系列已下线，返回 2069；MiniMax-M3 将从订阅中下线）
 // temperature 已不可调（固定为 1，传入会被忽略），因此不再传递
 const CHAT_URL = 'https://api.minimax.cn/v1/chat/completions';
 // 联网搜索只在 Anthropic 兼容接口上提供（服务端工具 web_search，Beta）：
@@ -15,7 +15,7 @@ const SEARCH_NUDGE = '不要再搜索了，直接根据已经查到的结果只�
 const SEARCH_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_MODEL = 'MiniMax-M3.1-Flash';
 
-// 推理强度（reasoning_effort）：仅 MiniMax-M3.1-Flash 生效，其他模型会忽略；不设置时官方默认 max
+// 推理强度（reasoning_effort）：MiniMax-M3.1-Flash、MiniMax-M4 生效，MiniMax-M3 会忽略；不设置时官方默认 max
 function requestBody(prompt: string, config: Record<string, string>): string {
   const body: Record<string, unknown> = {
     model: config.model || DEFAULT_MODEL,
@@ -32,6 +32,10 @@ async function apiError(resp: { status: number; text(): Promise<string> }, confi
   try { code = JSON.parse(errText)?.base_resp?.status_code; } catch { /* 非 JSON */ }
   if (code === 2069 || /"status_code"\s*:\s*"?2069"?/.test(errText)) {
     return new Error(`MiniMax 模型「${config.model || DEFAULT_MODEL}」已下线或不可用，请到「设置 → AI 插件」重新选择模型`);
+  }
+  // 模型名写错，或 Key 无权使用（订阅 Key 调用 MiniMax-M4-Highspeed），接口都报 unknown model (2013)
+  if (/unknown model/i.test(errText)) {
+    return new Error(`当前 Key 不能使用 MiniMax 模型「${config.model || DEFAULT_MODEL}」：模型名有误，或该模型不对订阅 Key 开放（如 MiniMax-M4-Highspeed 仅限按量付费），请到「设置 → AI 插件」重新选择模型`);
   }
   return new Error(`MiniMax API error: ${resp.status} - ${errText}`);
 }
@@ -51,12 +55,23 @@ const minmaxPlugin: AiPlugin = {
   // 听书（ttsEnabled / ttsModel / ttsVoice）：语音合成见 services/tts.ts，与当前选中的 AI 插件无关
   fields: ['apiKey', 'model', 'reasoningEffort', 'webSearch', 'ttsEnabled', 'ttsModel', 'ttsVoice'],
   placeholders: {
-    model: 'MiniMax-M3.1-Flash / MiniMax-M3',
+    model: 'MiniMax-M3.1-Flash / MiniMax-M4',
     reasoningEffort: '默认（max）',
     webSearch: '关闭',
     ttsEnabled: '关闭',
     ttsModel: 'speech-2.8-turbo',
     ttsVoice: '电台男主播',
+  },
+  suggestions: {
+    model: [
+      { value: 'MiniMax-M3.1-Flash', label: '默认，又快又便宜' },
+      { value: 'MiniMax-M4', label: '更强，单价约为默认的 5 倍' },
+      {
+        value: 'MiniMax-M4-Highspeed',
+        label: 'M4 高速版，更贵，订阅 Key 不可用',
+        notice: 'MiniMax-M4-Highspeed 只对按量付费开放，订阅 Key（一般以 sk-cp- 开头）不能使用。请确认填写的是按量付费的 Key，可以先点页面底部的「测试连接」',
+      },
+    ],
   },
   options: {
     // 联网搜索：开启后单本操作（整理定卷）走 searchChat；是否联网由 aiManager.isWebSearchEnabled 统一判断
@@ -95,10 +110,15 @@ const minmaxPlugin: AiPlugin = {
     ],
   },
 
-  // MiniMax-M2 系列已下线：仍保存着旧模型名时提醒用户重新设置
+  // MiniMax-M2 系列已下线、MiniMax-M3 将从订阅中下线：仍保存着旧模型名时提醒用户重新设置
   configWarning(config: Record<string, string>): string | null {
-    if ((config.model || '').trim().toLowerCase().startsWith('minimax-m2')) {
+    const model = (config.model || '').trim().toLowerCase();
+    if (model.startsWith('minimax-m2')) {
       return `MiniMax-M2 系列模型已下线，请在「设置 → AI 插件」中重新选择模型（清空模型即使用默认的 ${DEFAULT_MODEL}）`;
+    }
+    // 必须完全相同：默认的 MiniMax-M3.1-Flash 也以 minimax-m3 开头
+    if (model === 'minimax-m3') {
+      return `MiniMax-M3 将于 2027 年 1 月 27 日从 MiniMax 订阅中下线，使用订阅 Key 的请在「设置 → AI 插件」中重新选择模型（清空模型即使用默认的 ${DEFAULT_MODEL}）`;
     }
     return null;
   },
@@ -158,6 +178,7 @@ const minmaxPlugin: AiPlugin = {
     });
     if (!resp.ok) throw await apiError(resp, config);
     const data = await resp.json() as Record<string, unknown>;
+    throwOnBaseRespError(data);
     const choices = data.choices as Array<{ message: { content: string } }> | null | undefined;
     return choices?.[0]?.message?.content || '';
   },

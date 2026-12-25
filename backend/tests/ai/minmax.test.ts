@@ -71,7 +71,17 @@ describe('minmax plugin', () => {
       expect(w).toContain('MiniMax-M3.1-Flash');
     });
 
-    it.each([['MiniMax-M3'], ['MiniMax-M3.1-Flash'], ['']])('no warning for %p', (model) => {
+    it.each([['MiniMax-M3'], [' minimax-m3 ']])('warns that %p is leaving the subscription', (model) => {
+      const w = minmaxPlugin.configWarning!({ apiKey: 'k', model });
+      expect(w).toContain('2027 年 1 月 27 日');
+      expect(w).toContain('MiniMax-M3.1-Flash');
+    });
+
+    it('does not suggest MiniMax-M3 as a model to fill in', () => {
+      expect(minmaxPlugin.placeholders!.model).toBe('MiniMax-M3.1-Flash / MiniMax-M4');
+    });
+
+    it.each([['MiniMax-M4'], ['MiniMax-M3.1-Flash'], ['']])('no warning for %p', (model) => {
       expect(minmaxPlugin.configWarning!({ apiKey: 'k', model })).toBeNull();
     });
 
@@ -81,6 +91,28 @@ describe('minmax plugin', () => {
   });
 
   describe('API errors', () => {
+    it('Key 不能使用所选模型（unknown model）时给出中文说明', async () => {
+      global.fetch = jest.fn(async () => ({
+        ok: false, status: 400,
+        text: async () => `{"type":"error","error":{"message":"invalid params, unknown model 'MiniMax-M4-Highspeed' (2013)"}}`,
+      })) as unknown as typeof fetch;
+      await expect(minmaxPlugin.chat('hi', { apiKey: 'k', model: 'MiniMax-M4-Highspeed' })).rejects.toThrow(/不能使用.*MiniMax-M4-Highspeed.*订阅 Key/);
+    });
+
+    it('其他 2013 参数错误不当成模型问题', async () => {
+      global.fetch = jest.fn(async () => ({
+        ok: false, status: 400, text: async () => 'tool call result does not follow tool call (2013)',
+      })) as unknown as typeof fetch;
+      await expect(minmaxPlugin.chat('hi', { apiKey: 'k' })).rejects.toThrow('tool call result');
+    });
+
+    it('chat 在 HTTP 200 但 base_resp 带错误码时抛错', async () => {
+      global.fetch = jest.fn(async () => ({
+        ok: true, status: 200, json: async () => ({ base_resp: { status_code: 1008, status_msg: 'insufficient balance' } }),
+      })) as unknown as typeof fetch;
+      await expect(minmaxPlugin.chat('hi', { apiKey: 'k' })).rejects.toThrow('insufficient balance');
+    });
+
     function mockError(status: number, body: string) {
       global.fetch = jest.fn(async () => ({ ok: false, status, text: async () => body })) as unknown as typeof fetch;
     }

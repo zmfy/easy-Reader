@@ -5,7 +5,7 @@ import { getDb } from '../db';
 import { strongPasswordSchema } from '../utils/password-policy';
 import { authMiddleware, adminMiddleware } from '../middleware/auth';
 import { successResponse, errorResponse } from '../utils/response';
-import { aiPlugins, isAiConfigured, getActivePluginName, getAiConfigWarning } from '../ai/ai-manager';
+import { aiPlugins, isAiConfigured, getActivePluginName, getAiConfigWarning, testAiPlugin } from '../ai/ai-manager';
 import { getTtsConfig } from '../services/tts';
 import { User } from '../types';
 import nodemailer from 'nodemailer';
@@ -149,8 +149,50 @@ router.put('/category-tree', authMiddleware, adminMiddleware, (req: Request, res
 
 // GET /api/settings/ai-plugins
 router.get('/ai-plugins', authMiddleware, (_req: Request, res: Response) => {
-  const plugins = aiPlugins.map(p => ({ name: p.name, label: p.label, fields: p.fields, placeholders: p.placeholders || {}, options: p.options || {} }));
+  const plugins = aiPlugins.map(p => ({ name: p.name, label: p.label, fields: p.fields, placeholders: p.placeholders || {}, options: p.options || {}, suggestions: p.suggestions || {} }));
   successResponse(res, plugins);
+});
+
+const aiTestSchema = z.object({
+  plugin: z.string().max(50),
+  config: z.record(z.string(), z.string().max(200)).default({}),
+});
+
+// POST /api/settings/ai-test — 用表单里的配置（不保存）发一次最小的请求；apiKey 留空时用已保存的
+router.post('/ai-test', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {
+  const parsed = aiTestSchema.safeParse(req.body);
+  const plugin = parsed.success ? aiPlugins.find(p => p.name === parsed.data.plugin) : undefined;
+  if (!parsed.success || !plugin) { errorResponse(res, 422, 'VALIDATION_ERROR', '参数校验失败'); return; }
+
+  const config: Record<string, string> = {};
+  for (const field of plugin.fields) {
+    const value = parsed.data.config[field];
+    if (value) config[field] = value;
+  }
+  if (plugin.fields.includes('apiKey') && !config.apiKey) {
+    const saved = (field: string) =>
+      (getDb().prepare('SELECT value FROM settings WHERE key = ?').get(`ai_${plugin.name}_${field}`) as { value: string } | undefined)?.value ?? '';
+    const apiKey = saved('apiKey');
+    if (!apiKey) { errorResponse(res, 422, 'VALIDATION_ERROR', '请先填写 API Key'); return; }
+    // 已保存的 Key 只发给已保存的接口地址，不能借测试把它发到别处
+    const normalize = (url: string) => url.trim().replace(/\/+$/, '');
+    if (normalize(config.baseUrl ?? '') !== normalize(saved('baseUrl'))) {
+      errorResponse(res, 422, 'VALIDATION_ERROR', '接口地址与已保存的不同，请重新填写 API Key 再测试');
+      return;
+    }
+    config.apiKey = apiKey;
+  }
+
+  // 接口报错属于测试结果，不是本次请求失败：统一返回 200，用 ok 区分
+  const started = Date.now();
+  try {
+    await testAiPlugin(plugin, config);
+    successResponse(res, { ok: true, duration_ms: Date.now() - started, error: null });
+  } catch (err) {
+    let error = err instanceof Error ? err.message : String(err);
+    if (config.apiKey) error = error.split(config.apiKey).join('****');
+    successResponse(res, { ok: false, duration_ms: Date.now() - started, error });
+  }
 });
 
 // ── HTTPS（使用自己的证书）：只返回证书元数据，从不返回私钥 ──────────────
