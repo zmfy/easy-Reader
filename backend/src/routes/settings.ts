@@ -170,9 +170,17 @@ router.post('/ai-test', authMiddleware, adminMiddleware, async (req: Request, re
     if (value) config[field] = value;
   }
   if (plugin.fields.includes('apiKey') && !config.apiKey) {
-    const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get(`ai_${plugin.name}_apiKey`) as { value: string } | undefined;
-    if (!row?.value) { errorResponse(res, 422, 'VALIDATION_ERROR', '请先填写 API Key'); return; }
-    config.apiKey = row.value;
+    const saved = (field: string) =>
+      (getDb().prepare('SELECT value FROM settings WHERE key = ?').get(`ai_${plugin.name}_${field}`) as { value: string } | undefined)?.value ?? '';
+    const apiKey = saved('apiKey');
+    if (!apiKey) { errorResponse(res, 422, 'VALIDATION_ERROR', '请先填写 API Key'); return; }
+    // 已保存的 Key 只发给已保存的接口地址，不能借测试把它发到别处
+    const normalize = (url: string) => url.trim().replace(/\/+$/, '');
+    if (normalize(config.baseUrl ?? '') !== normalize(saved('baseUrl'))) {
+      errorResponse(res, 422, 'VALIDATION_ERROR', '接口地址与已保存的不同，请重新填写 API Key 再测试');
+      return;
+    }
+    config.apiKey = apiKey;
   }
 
   // 接口报错属于测试结果，不是本次请求失败：统一返回 200，用 ok 区分

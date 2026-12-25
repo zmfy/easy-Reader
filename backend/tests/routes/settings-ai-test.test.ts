@@ -68,6 +68,21 @@ describe('POST /settings/ai-test', () => {
     expect(chat.mock.calls[0][1]).toEqual({ apiKey: 'saved-key', reasoningEffort: 'low' });
   });
 
+  it('接口地址改了就不沿用已保存的 Key，重新填 Key 才能测', async () => {
+    const openai = aiPlugins.find((p: { name: string }) => p.name === 'openai');
+    save('ai_openai_apiKey', 'saved-key');
+    save('ai_openai_baseUrl', 'https://a.example/v1');
+    const chat = jest.spyOn(openai, 'chat').mockResolvedValue('好');
+    for (const baseUrl of ['https://b.example/v1', '']) {
+      const r = await post({ plugin: 'openai', config: { baseUrl } });
+      expect(r.status).toBe(422);
+      expect(r.body.message).toContain('重新填写 API Key');
+    }
+    expect(chat).not.toHaveBeenCalled();
+    expect((await post({ plugin: 'openai', config: { baseUrl: 'https://a.example/v1/' } })).body.data.ok).toBe(true);
+    expect((await post({ plugin: 'openai', config: { baseUrl: 'https://b.example/v1', apiKey: 'new' } })).body.data.ok).toBe(true);
+  });
+
   it('没有任何 Key 时 422；不需要 Key 的 Ollama 可以直接测', async () => {
     const r = await post({ plugin: 'minmax', config: {} });
     expect(r.status).toBe(422);
